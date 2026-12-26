@@ -1,0 +1,54 @@
+[
+  {
+    "id": "ns",
+    "name": "NodeSeek",
+    "type": "nodeseek",
+    "interval": 60,
+    "include": [],
+    "exclude": [],
+    "strict": false
+  },
+  {
+    "enabled": false,
+    "id": "news",
+    "name": "其他论坛订阅",
+    "type": "feed",
+    "url": "https://example.org/rss.xml",
+    "interval": 120,
+    "include": [
+      "VPS",
+      "补货",
+      "促销"
+    ],
+    "exclude": [
+      "求购"
+    ]
+  },
+  {
+    "enabled": false,
+    "id": "board",
+    "name": "论坛列表",
+    "type": "links",
+    "url": "https://example.org/forum",
+    "path_prefix": "/threads/",
+    "interval": 180,
+    "include": [],
+    "exclude": []
+  },
+  {
+    "enabled": false,
+    "id": "stock",
+    "name": "商品库存",
+    "type": "page",
+    "url": "https://example.org/products/1",
+    "start": "库存状态",
+    "end": "商品说明",
+    "interval": 300,
+    "include": [
+      "有货"
+    ],
+    "exclude": [
+      "暂时缺货"
+    ]
+  }
+]

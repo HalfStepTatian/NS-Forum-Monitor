@@ -2,3 +2,5 @@
 !watch.py
 !core.py
 !Dockerfile
+!console.py
+!panel.html

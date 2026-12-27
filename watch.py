@@ -27,10 +27,10 @@ def url_ok(url):
     return u.scheme in ("http", "https") and u.hostname and not u.username and len(url) <= 700
 
 
-def sites():
+def sites(config=None):
     active = []
     ids = set()
-    for s in c.load(Path("config/sites.json")):
+    for s in (c.load(Path("config/sites.json")) if config is None else config):
         if type(s.get("enabled", True)) is not bool:
             raise c.Problem("enabled 应为 true 或 false")
         if not s.get("enabled", True):
@@ -53,7 +53,7 @@ def sites():
         if s["type"] == "links" and not s.get("path_prefix", "").startswith("/"):
             raise c.Problem(sid + " 需填写以 / 开头的 path_prefix")
         active.append(s)
-    if not active:
+    if not active and config is None:
         raise c.Problem("没有启用的站点")
     return active
 

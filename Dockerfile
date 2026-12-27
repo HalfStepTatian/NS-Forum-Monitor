@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 WORKDIR /app
-RUN mkdir /data && chown 10001:10001 /data && chmod 700 /data
-COPY core.py watch.py ./
+RUN mkdir /data && touch /data/.init && chown -R 10001:10001 /data && chmod 700 /data
+COPY core.py watch.py console.py panel.html ./
 USER 10001:10001
-ENTRYPOINT ["python","-B","-u","watch.py"]
-CMD ["run"]
+EXPOSE 8179
+ENTRYPOINT ["python","-B","-u","console.py"]

@@ -70,7 +70,7 @@
     "type": "ppf",
     "mode": "all",
     "enabled": true,
-    "interval": 60,
+    "interval": 15,
     "include": [],
     "exclude": [],
     "allow_re": "",

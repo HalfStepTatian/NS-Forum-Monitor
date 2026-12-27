@@ -1,6 +1,7 @@
 [
   {
     "id": "ns",
+    "mode": "all",
     "name": "NodeSeek",
     "type": "nodeseek",
     "interval": 60,
@@ -50,5 +51,29 @@
     "exclude": [
       "暂时缺货"
     ]
+  },
+  {
+    "id": "dmit",
+    "name": "DMIT 补货",
+    "type": "dmit",
+    "mode": "all",
+    "enabled": true,
+    "interval": 120,
+    "include": [],
+    "exclude": [],
+    "allow_re": "",
+    "deny_re": ""
+  },
+  {
+    "id": "ppf",
+    "name": "PPF 补货",
+    "type": "ppf",
+    "mode": "all",
+    "enabled": true,
+    "interval": 60,
+    "include": [],
+    "exclude": [],
+    "allow_re": "",
+    "deny_re": ""
   }
 ]

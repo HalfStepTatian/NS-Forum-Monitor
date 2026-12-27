@@ -50,11 +50,13 @@ def sites(config=None):
             labels.validate(s)
             if any(x["type"] == s["type"] for x in active):
                 raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")
-            if type(s["interval"]) != int or s["interval"] < 60:
+            if s["type"]=="ppf":
+                s["interval"]=15
+            elif type(s["interval"]) != int or s["interval"] < 60:
                 raise c.Problem("补货检查间隔最短 60 秒")
         if (s["type"] not in ("feed", "nodeseek", "links", "page", "dmit", "ppf")
                 or not url_ok(s["url"]) or type(s["interval"]) is not int
-                or not 30 <= s["interval"] <= 86400 or type(s["strict"]) is not bool
+                or not (15 if s["type"]=="ppf" else 30) <= s["interval"] <= 86400 or type(s["strict"]) is not bool
                 or not isinstance(s["name"], str) or not 1 <= len(s["name"]) <= 60):
             raise c.Problem(sid + " 类型、网址、名称或间隔不正确")
         if (s.get("mode","all") not in ("all","custom","sale")
@@ -241,7 +243,7 @@ def message(s, p):
         hint = "库存以官网为准"
         if merchant=="PPF":
             route = "" if p.get("network")=="SCRAP" else " → "+p.get("network","")
-            hint = "PPFlight 官网套餐筛选 · "+p["region"]+route
+            hint = (f"PID {p['pid']} · " if p.get("pid") else "") + "PPFlight 官网套餐筛选 · "+p["region"]+route
         if p.get("event_time"):
             hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
         model = p["title"] if merchant=="PPF" else f"{p['title']} · PID {p['id']}"
@@ -301,7 +303,13 @@ def worker(s, auth):
         if time.monotonic() >= poll:
             delay = s["interval"]
             try:
-                rows = read_site(s, c.request(s["url"]))
+                if s["type"]=="ppf":
+                    import stockping
+                    rows = [p for p in stockping.catalog(s)[0] if not p.get("stale")]
+                    if stockping.migrate_ppf(state):
+                        c.put(path,state)
+                else:
+                    rows = read_site(s, c.request(s["url"]))
                 if not rows:
                     raise c.Problem("无条目，请核对订阅地址或网页规则")
                 changed = update(s, rows, state)
@@ -343,7 +351,11 @@ def main(cmd):
         failed = False
         for s in active:
             try:
-                rows = read_site(s, c.request(s["url"]))
+                if s["type"]=="ppf":
+                    import stockping
+                    rows = [p for p in stockping.catalog(s)[0] if not p.get("stale")]
+                else:
+                    rows = read_site(s, c.request(s["url"]))
                 if not rows:
                     raise c.Problem("没有条目，请核对配置")
                 hits = [p for p in rows if match(s,p)]

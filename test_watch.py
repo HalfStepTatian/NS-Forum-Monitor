@@ -121,7 +121,7 @@ class Tests(unittest.TestCase):
 
     def test_ppf(self):
         s=next(i for i in w.sites() if i['type']=='ppf')
-        self.assertEqual(s['interval'],60)
+        self.assertEqual(s['interval'],15)
         x=dict(merchant='ppf',id='ppf:US.LAX02 LIFT S3',name='US.LAX02 LIFT S3',
             line='CN2/CUGVIP/CMIN2',status='sold_out',in_stock=False,
             spec=dict(cpu=1,ram_mb=768,disk_gb=10,disk_type='NVMe',traffic_gb=500,port_mbps=300),

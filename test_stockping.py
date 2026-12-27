@@ -108,3 +108,87 @@ class LiveTests(unittest.TestCase):
         self.assertIn('www.ppflight.com/buy',p['link'])
         self.assertTrue(p['available'])
 
+
+
+class OfficialPPFTests(unittest.TestCase):
+    def setUp(self):
+        self.s=task('ppf')
+        self.when=sp.dt.datetime.now(sp.w.TZ).isoformat()
+        self.prod=dict(merchant='ppf',name='SG.JH01 Core S',id='ppf:SG.JH01 Core S',
+            in_stock=True,status='in_stock',last_checked=self.when,line='OVH',
+            price=dict(amount=48.6,currency='USD',cycle='year',text='$48.6/年'),spec=dict(cpu=1))
+        self.data=dict(schema='ppflight.public-stock.v1',updated_at=self.when,sales_open=True,
+            data=[dict(pid=88,name='Core S',region='SG.JH01',state='sold_out',available=False),
+                  dict(pid=90,name='Core S',region='SG.JH01',state='available',available=True)])
+        self.meta={'90':sp.by_pid(sp.normalize(self.s,[self.prod])[0])}
+
+    def test_pid_split_migration(self):
+        state=dict(stock={self.prod['id']:True},pending=['prior'])
+        self.assertTrue(sp.migrate_ppf(state))
+        self.assertFalse(sp.migrate_ppf(state))
+        rows=sp.official_rows(self.data,self.meta)
+        self.assertEqual([p['id'] for p in rows],['88','90'])
+        self.assertNotIn('48.6',rows[0]['price'])
+        self.assertIn('48.6',rows[1]['price'])
+        sp.w.update(self.s,rows,state)
+        self.assertEqual(state['pending'],['prior'])
+        self.data['data'][0].update(available=True,state='available')
+        for _ in range(2):
+            sp.w.update(self.s,sp.official_rows(self.data,self.meta),state)
+        self.assertEqual(len(state['pending']),2)
+        self.assertIn('PID 88',state['pending'][1])
+
+    def test_safety(self):
+        self.data['sales_open']=False
+        self.assertFalse(any(p['available'] for p in sp.official_rows(self.data,self.meta)))
+        self.data['data'][0]['state']='temporarily_unavailable'
+        self.assertTrue(sp.official_rows(self.data,{})[0]['stale'])
+        self.data['data'][0]['pid']=90
+        with self.assertRaises(sp.c.Problem):
+            sp.official_rows(self.data,{})
+
+    def test_recovery(self):
+        f=sp.Feed(self.s,threading.Event(),1)
+        state={'pending':[],'stock':{'90':False},'seq':1}
+        e=dict(seq=2,ts=self.when,merchant='ppf',id=self.prod['id'],type='restock',product=self.prod)
+        self.assertIsNone(f.apply_event(state,e,False))
+        self.assertFalse(state['stock']['90'])
+        f.backup=True
+        f.apply_event(state,dict(e,seq=3),False)
+        f.apply_event(state,dict(e,seq=4),True)
+        f.merge(state,sp.official_rows(self.data,self.meta),0)
+        self.assertFalse(f.backup)
+        self.assertEqual(len(state['pending']),1)
+        self.assertIn('PID 90',state['pending'][0])
+        f.apply_event(state,dict(e,seq=5,type='soldout'),False)
+        self.assertTrue(state['stock']['90'])
+
+    def test_shared_cache_and_backoff(self):
+        src=sp.PPFSource()
+        response=io.BytesIO(json.dumps(self.data).encode())
+        response.headers={'ETag':'abc'}
+        def error(code):
+            return sp.urllib.error.HTTPError(sp.PPF_URL,code,'',{'Retry-After':'120'},None)
+        with patch.object(sp.urllib.request,'urlopen',side_effect=[response,error(304),error(429)]) as get, patch.object(
+                sp.c,'request',return_value=json.dumps(dict(count=1,products=[self.prod])).encode()):
+            for _ in range(3):
+                self.assertEqual(len(src.catalog(self.s)[0]),2)
+            self.assertEqual(get.call_count,1)
+            src.next_poll=0
+            self.assertEqual(src.catalog(self.s)[1],'PPF 官方 API')
+            self.assertEqual(get.call_args.args[0].get_header('If-none-match'),'abc')
+            src.next_poll=0
+            self.assertIn('备用',src.catalog(self.s)[1])
+            self.assertGreater(src.next_poll-sp.time.monotonic(),115)
+            self.assertEqual(src.catalog(self.s)[0][0]['id'],'90')
+            self.assertEqual(get.call_count,3)
+
+    def test_metadata_outage(self):
+        src=sp.PPFSource()
+        response=io.BytesIO(json.dumps(self.data).encode())
+        response.headers={}
+        with patch.object(sp.urllib.request,'urlopen',return_value=response),patch.object(sp.c,'request',side_effect=TimeoutError()):
+            rows,source,_=src.catalog(self.s)
+        self.assertEqual(source,'PPF 官方 API')
+        self.assertTrue(rows[1]['available'])
+        self.assertIn('待核实',rows[1]['price'])

@@ -48,9 +48,13 @@ def snapshot(s, rows, state, manual):
     live = [p for p in rows if p["available"] and w.match(s,p)]
     label = "手动查询" if manual else "首次启动"
     heading = f"🧭 探路者 · {s['type'].upper()} 当前库存\n{label} · 关注范围内有货 {len(live)} 款\n{w.now()} 北京时间 · 第三方数据，以官网为准"
+    if s['type']=='ppf' and rows:
+        heading=heading.replace('第三方数据，以官网为准',rows[0].get('source','PPF')+' · 以官网为准')
     chunks = [heading]
     for p in sorted(live, key=lambda p:p["title"]):
         line = f"\n\n{p['title']}  {p['price']}\n{' · '.join(p['tags'])}\n{p['specs']} · {p['traffic']}\n上游检查 {p.get('checked','未知')}\n{p['link']}"[:1500]
+        if p.get('pid') and s['type']=='ppf':
+            line=line.replace(p['title'],p['title']+f" · PID {p['pid']}",1)
         if len(chunks[-1])+len(line)>1900:
             chunks.append(heading)
         chunks[-1] += line
@@ -60,7 +64,11 @@ def snapshot(s, rows, state, manual):
 
 
 def configs():
-    return c.load(CONFIG if CONFIG.exists() else Path("config/sites.json"))
+    rows=c.load(CONFIG if CONFIG.exists() else Path("config/sites.json"))
+    for s in rows:
+        if s.get('type')=='ppf':
+            s['interval']=15
+    return rows
 
 
 def checked(s):
@@ -111,13 +119,16 @@ def deliver(s,stop,state,path,retry,failures):
 
 def stock_worker(s,stop,path,state):
     key=s['id']
+    ppf=s['type']=='ppf'
+    if ppf and sp.migrate_ppf(state):
+        c.put(path,state)
     feed=sp.Feed(s,stop,state.get('seq'))
     state.setdefault('pending',[])
     feed.info['last_event']=state.get('last_event','')
     threading.Thread(target=feed.listen,daemon=True).start()
     poll=retry=failures=0
     deadline=time.monotonic()+8
-    ready=False
+    ready=ppf
     def report():
         info=feed.info.copy()
         info.update(pending=len(state['pending']),plans=len(feed.rows))
@@ -175,8 +186,9 @@ def stock_worker(s,stop,path,state):
                 if kind=='event':
                     e=item[1]
                     result=feed.apply_event(state,e,item[2])
-                    if result:
+                    if result or ppf:
                         c.put(path,state)
+                    if result:
                         p,sent=result
                         via='补漏' if item[2] else '实时'
                         action='补货' if p['available'] else '售罄'
@@ -186,12 +198,19 @@ def stock_worker(s,stop,path,state):
             elif kind=='failed':
                 feed.busy=False
                 poll=time.monotonic()+min(60,s['interval'])
+                if ppf:
+                    feed.backup=True
+                    feed.info['source']='StockPing SSE 备用'
+                    feed.rows={k:dict(v,stale=True) for k,v in feed.rows.items()}
+                    publish()
                 feed.info['warning']=item[1]
                 log(s,('手动查询' if item[2] else '库存校准')+'失败 · '+item[1],"异常")
             elif kind=='catalog':
                 feed.busy=False
                 (_, (rows,source,warning),manual,revision)=item
                 poll=time.monotonic()+s['interval']
+                if ppf:
+                    poll=min(poll,sp.ppf_source.next_poll)
                 valid,changed=feed.merge(state,rows,revision)
                 count=snapshot(s,valid,state,manual)
                 if changed or count:
@@ -358,7 +377,7 @@ def api(action, data, sid):
                 rows.remove(old)
             else:
                 s = dict(data["site"])
-                same = old and all(s.get(k)==old.get(k) for k in ("url","type","path_prefix","start","end"))
+                same = old and (s.get("type")==old.get("type")=="ppf" or all(s.get(k)==old.get(k) for k in ("url","type","path_prefix","start","end")))
                 s["id"] = old_id if same else secrets.token_hex(8)
                 checked(s)
                 if old:

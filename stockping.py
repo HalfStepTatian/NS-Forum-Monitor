@@ -1,6 +1,8 @@
 """StockPing event transport and catalog reconciliation. No credentials required."""
 import datetime as dt
 import json
+import email.utils
+import urllib.parse
 import queue
 import random
 import re
@@ -56,8 +58,153 @@ def normalize(s, products):
     return rows
 
 
+PPF_URL = 'https://www.ppflight.com/api/public/v1/stock'
+
+
+def by_pid(p):
+    if not p.get('pid'):
+        return None
+    return dict(p, id=str(p['pid']), body=p['body']+f" PID {p['pid']}")
+
+
+def migrate_ppf(state):
+    """Only migrate the old StockPing key when its historical PID is known."""
+    stock=state.get('stock',{})
+    changed=False
+    for key in list(stock):
+        if not key.startswith('ppf:'):
+            continue
+        name=key[4:].upper()
+        pid=90 if name=='SG.JH01 CORE S' else labels.PPF_PRODUCTS.get(name)
+        if pid:
+            stock.setdefault(str(pid),stock.pop(key))
+            changed=True
+    return changed
+
+
+def official_rows(data,meta):
+    if (data.get('schema')!='ppflight.public-stock.v1' or type(data.get('sales_open'))!=bool
+            or not isinstance(data.get('data'),list) or not data['data']):
+        raise c.Problem('官方库存响应无效')
+    checked=stamp(data['updated_at'])
+    rows={}
+    for x in data['data']:
+        pid=x['pid']
+        key=str(pid)
+        name=x['name'].strip()
+        region=x['region'].strip()
+        status=x['state']
+        if (type(pid)!=int or pid<=0 or key in rows or not name or not region
+                or status not in ('available','sold_out','temporarily_unavailable')
+                or type(x['available'])!=bool or (status=='available')!=x['available']):
+            raise c.Problem('官方 PID 或库存字段异常')
+        title=region+' '+name
+        active=data['sales_open'] and x['available']
+        extra=meta.get(key)
+        if extra and extra['title'].casefold()==title.casefold():
+            p=dict(extra)
+            mapping='PPF 官方库存 · StockPing 配置'
+        else:
+            city='美国洛杉矶' if region.startswith('US.LAX') else '新加坡' if region.startswith('SG.') else region
+            p=dict(pid=pid,id=key,region=region,network='待核实',tags=[city,region,'线路待核实'],
+                   price='价格待核实',specs='配置待核实',traffic='待核实',
+                   body=f'{city} {region} PID {pid}',
+                   link='https://www.ppflight.com/buy?locale=zh_CN#:~:text='+urllib.parse.quote(name,safe=''))
+            mapping='PPF 官方库存 · 暂无匹配配置'
+        p.update(title=title,available=active,source='PPF 官方',mapping=mapping,
+                 checked=checked.strftime('%m-%d %H:%M:%S'),observed=checked.timestamp(),
+                 stale=status=='temporarily_unavailable',date=w.now())
+        rows[key]=p
+    return list(rows.values())
+
+
+class PPFSource:
+    """Share one rate budget across polling, rule previews and manual refresh."""
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.next_poll=self.next_meta=0
+        self.etag=''
+        self.data=None
+        self.meta={}
+        self.error=''
+
+    def refresh(self):
+        now=time.monotonic()
+        if now<self.next_poll:
+            return
+        self.next_poll=now+15
+        headers={'Accept':'application/json','User-Agent':'Pathfinder/3.0'}
+        if self.etag:
+            headers['If-None-Match']=self.etag
+        try:
+            req=urllib.request.Request(PPF_URL,headers=headers)
+            with urllib.request.urlopen(req,timeout=6) as response:
+                data=json.loads(response.read(524288))
+                official_rows(data,{})
+                when=stamp(data['updated_at']).timestamp()
+                if not -30<=time.time()-when<=90 or (self.data and when<stamp(self.data['updated_at']).timestamp()):
+                    raise c.Problem('官方快照过期或时间回退')
+                self.data,self.etag=data,response.headers.get('ETag','')
+        except urllib.error.HTTPError as exc:
+            if exc.code in (429,503):
+                delay=exc.headers.get('Retry-After','')
+                try:
+                    wait=int(delay) if delay.isdigit() else email.utils.parsedate_to_datetime(delay).timestamp()-time.time()
+                except (ValueError,TypeError,OverflowError):
+                    wait=60
+                self.next_poll=max(self.next_poll,time.monotonic()+wait)
+            if exc.code!=304 or not self.etag or not self.data:
+                raise
+        self.error=''
+
+    def catalog(self,s):
+        with self.lock:
+            try:
+                self.refresh()
+            except Exception as exc:
+                self.error=describe(exc)
+            warnings=[]
+            now=time.monotonic()
+            if now>=self.next_meta:
+                self.next_meta=now+60
+                try:
+                    products=json.loads(c.request(w.PPF,timeout=5))
+                    items=products['products']
+                    if not items or len(items)!=products['count']:
+                        raise c.Problem('配置清单不完整')
+                    meta={}
+                    for x in items:
+                        p=by_pid(labels.read_ppf(json.dumps(dict(count=1,products=[x])),w.now())[0])
+                        if p and p['id'] not in meta:
+                            meta[p['id']]=dict(p,observed=stamp(x['last_checked']).timestamp())
+                    if meta:
+                        self.meta=meta
+                except Exception as exc:
+                    warnings.append('StockPing 配置刷新失败 '+describe(exc))
+                    self.next_meta=now+15
+            if not self.error and self.data:
+                rows=official_rows(self.data,self.meta)
+                source='PPF 官方 API'
+                if not self.data['sales_open']:
+                    warnings.append('官方暂停销售')
+            else:
+                warnings.append('官方接口 '+self.error)
+                source='StockPing 备用'
+                rows=[dict(p,source=source) for p in self.meta.values()
+                      if -30<=time.time()-p['observed']<=90]
+                if not rows:
+                    raise c.Problem('；'.join(warnings)+' · 无可用快照，等待备用 SSE')
+        labels.classify(s,rows)
+        return rows,source,'；'.join(warnings)
+
+
+ppf_source=PPFSource()
+
+
 def catalog(s):
     """Keep backup-only PIDs, never use an old backup reading to overturn fresh data."""
+    if s['type']=='ppf':
+        return ppf_source.catalog(s)
     primary,backup={},{}
     warnings=[]
     m=s['type']
@@ -199,6 +346,7 @@ class Feed:
         self.version={}
         self.revision=0
         self.last_check=0
+        self.backup=False
 
     def emit(self,*args):
         while not self.stop.is_set():
@@ -258,6 +406,19 @@ class Feed:
         if event['seq']<=state.get('seq',-1):
             return None
         p=plan_for(self.site,event)
+        if self.site['type']=='ppf':
+            p=by_pid(p)
+            ts=stamp(event['ts']).timestamp()
+            if (not self.backup or not p or ts<=state.get('ppf_seen',{}).get(p['id'],0)):
+                state['seq']=event['seq']
+                self.info['cursor']=state['seq']
+                return None
+            state.setdefault('ppf_seen',{})[p['id']]=ts
+            if not event.get('product') and p['id'] in self.rows:
+                old=self.rows[p['id']]
+                p.update({k:old[k] for k in ('price','specs','traffic','network','tags','body','link')})
+            p.update(source='StockPing 备用',observed=ts, mapping='StockPing 备用')
+            labels.classify(self.site,[p])
         key=p['id']
         historic=replayed or time.time()-stamp(event['ts']).timestamp()>30
         if historic:
@@ -272,7 +433,7 @@ class Feed:
         state['last_event']=p['event_time']
         self.revision+=1
         self.version[key]=self.revision
-        if not event.get('product') and key in self.rows:
+        if self.site['type']!='ppf' and not event.get('product') and key in self.rows:
             self.rows[key]=dict(self.rows[key],available=p['available'],checked=p['checked'])
         else:
             self.rows[key]=p
@@ -282,6 +443,23 @@ class Feed:
     def merge(self,state,items,revision):
         # Don't let an in-flight HTTP response undo a newer transition.
         fresh={p['id']:p for p in items}
+        if self.site['type']=='ppf':
+            self.backup=items[0]['source']!='PPF 官方'
+            seen=state.setdefault('ppf_seen',{})
+            if self.backup:
+                for key,p in list(fresh.items()):
+                    if p['observed']<=seen.get(key,0):
+                        if key in self.rows:
+                            fresh[key]=self.rows[key]
+                        elif key in state.get('stock',{}):
+                            fresh[key]=dict(p,available=state['stock'][key],stale=True)
+                for key,p in self.rows.items():
+                    fresh.setdefault(key,dict(p,stale=True))
+            else:
+                self.version.clear()
+            for key,p in fresh.items():
+                if not p.get('stale') and p['observed']>seen.get(key,0):
+                    seen[key]=p['observed']
         for key,p in self.rows.items():
             if self.version.get(key,0)>revision:
                 fresh[key]=p

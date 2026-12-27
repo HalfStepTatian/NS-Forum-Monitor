@@ -246,7 +246,14 @@ function fields(){
  el.deny_re.placeholder=ppf?'例如 边角料':'例如 LARGE|GIANT';
  $('presets').hidden=!dm;
  $('intervalTitle').textContent=dm?'库存校准间隔（秒）':'检查间隔（秒）';
- el.interval.min=dm?60:30;
+ el.interval.min=ppf?15:dm?60:30;
+ el.interval.readOnly=ppf;
+ if(ppf)el.interval.value=15;else if(Number(el.interval.value)<Number(el.interval.min))el.interval.value=el.interval.min;
+ if(ppf){
+  $('intervalTitle').textContent='官方库存检查（固定秒数）';
+  $('hint').textContent='每 15 秒检查 PPF 官方 API，限流时自动退避。StockPing 补充价格、配置与线路，官方接口异常时启用备用 SSE。按 PID 去重，未核实的配置留空。';
+  return
+ }
  el.url.required=!ns&&!dm;el.path_prefix.required=el.type.value==='links';
  if(dm){
   $('hint').textContent='StockPing SSE 实时接收补货和售罄，断线自动补漏。间隔只用于全量校准。首次汇总有货套餐，此后仅推送补货或新增有货套餐。选择自定义规则后可用正则。正文包含中文标签、配置、流量和价格。间隔至少 60 秒。';
@@ -327,7 +334,7 @@ navButtons.forEach((b,i)=>b.onclick=()=>navigate(i));
 navigate(0);
 function shop(type=merchant){return state.sites.find(s=>s.type===type&&s.enabled!==false)||state.sites.find(s=>s.type===type)}
 on('more',()=>navigate(merchant==='ppf'?3:2));
-on('dmEdit',()=>edit(shop()||{type:merchant,name:merchant.toUpperCase()+' 补货',interval:merchant==='ppf'?60:120}));
+on('dmEdit',()=>edit(shop()||{type:merchant,name:merchant.toUpperCase()+' 补货',interval:merchant==='ppf'?15:120}));
 on('nsEdit',()=>edit(state.sites.find(s=>s.id===$('source').value)||{type:'nodeseek',name:'NodeSeek',interval:60}));
 function renderStock(){
  const isPPF=merchant==='ppf',brand=merchant.toUpperCase();
@@ -344,10 +351,10 @@ function renderStock(){
  $('showDm').setAttribute('aria-pressed',String(!isPPF));$('showPpf').setAttribute('aria-pressed',String(isPPF));
  $('planHint').textContent=isPPF?'点击型号打开 PPFlight 官网套餐页。如未定位，请按标注选择地区和线路。':'点击套餐前往官网核实。';
  const stream=state.streams?.[s?.id],bar=$('streamBar');bar.replaceChildren();
- $('stockSource').href='https://stockping.meowvps.com/';
- $('stockSource').textContent='StockPing';
+ $('stockSource').href=isPPF?'https://www.ppflight.com/api/public/v1/stock':'https://stockping.meowvps.com/';
+ $('stockSource').textContent=isPPF?'PPF 官方 API':'StockPing';
  if(stream){
-  bar.append(node('b','● SSE '+stream.status,stream.status==='已连接'?'':'warn'),node('span',stream.source),
+  bar.append(node('b',(isPPF?'● 备用 SSE ':'● SSE ')+stream.status,stream.status==='已连接'?'':'warn'),node('span',stream.source),
     node('span','最近通信 '+(stream.heartbeat?.slice(11)||'等待中')),node('span','事件 #'+(stream.cursor??'—')),
     node('span','重连 '+stream.reconnects+' 次'));
   if(stream.last_event)bar.append(node('span','最近事件 '+stream.last_event));
@@ -374,7 +381,7 @@ function renderStock(){
   const tags=node('div','','chips');
   for(const t of p.tags||[])tags.append(node('span',t));
   meta.append(tags);
-  const detail=isPPF?(p.link?'官网筛选 · '+p.region+(p.network==='SCRAP'?'':' → '+p.network):'暂无官方链接'):'PID '+code+' · '+p.mapping;
+  const detail=isPPF?'PID '+code+' · '+p.source+' · '+(p.link?'官网筛选 · '+p.region+(p.network==='SCRAP'?'':' → '+p.network):'暂无官方链接'):'PID '+code+' · '+p.mapping;
   if(isPPF||view!==0)meta.append(node('small',detail));else meta.title=detail;if(!isPPF&&p.source==='DMIT 中文网'&&view===0)meta.append(node('small',p.source));
   if(p.reason)meta.append(node('small','已排除 · '+p.reason));
   const spec=node('div',p.specs,'spec'),price=node('div',p.price,'price');
@@ -426,7 +433,7 @@ metric('count',state.active.length,state.sites.length);recent();$('clock').class
 for(const s of state.sites){
 const row=node('div','','row site'),left=node('div'),right=node('div','','row'),enabled=s.enabled!==false;
 const active=state.active.includes(s.id)&&enabled;
-left.append(node('strong',s.name),node('span',!enabled?'已暂停':!state.bot?'等待绑定':active?'运行中':'准备中','tag'+(active?'':' off')),node('div',modes[modeOf(s)]+(state.streams?.[s.id]?' · SSE '+state.streams[s.id].status+' · 校准':'')+' · 每 '+s.interval+' 秒','muted'),node('small',(state.stats[s.id]||[]).join(' ')));
+left.append(node('strong',s.name),node('span',!enabled?'已暂停':!state.bot?'等待绑定':active?'运行中':'准备中','tag'+(active?'':' off')),node('div',modes[modeOf(s)]+(state.streams?.[s.id]?(s.type==='ppf'?' · 备用 SSE ':' · SSE ')+state.streams[s.id].status+(s.type==='ppf'?' · 官方检查':' · 校准'):'')+' · 每 '+s.interval+' 秒','muted'),node('small',(state.stats[s.id]||[]).join(' ')));
 for(const [t,f] of [['编辑规则',()=>edit(s)],[enabled?'暂停':'启用',()=>save({...s,enabled:!enabled},s.id)],['移除',async()=>{if(confirm('移除站点「'+s.name+'」？该站点待发消息将停止推送。')){await api('remove',{id:s.id});await refresh()}}]]){
 let b=node('button',t,t==='移除'?'red':'light');b.onclick=async()=>{try{await f()}catch(e){notify(e.message)}};right.append(b)}
 row.append(left,right);$('cards').append(row)}

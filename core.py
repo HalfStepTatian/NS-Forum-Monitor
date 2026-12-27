@@ -28,13 +28,13 @@ class Problem(Exception):
         self.retry = retry
 
 
-def request(url, data=None):
+def request(url, data=None, *, timeout=18):
     req = urllib.request.Request(url, headers={"User-Agent": "NSWatch/1.0 RSS reader"})
     if data is not None:
         req.add_header("Content-Type", "application/json")
         req.data = json.dumps(data).encode()
     try:
-        with urllib.request.urlopen(req, timeout=18) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             raw = res.read(2097153)
             if len(raw) > 2097152:
                 raise Problem("响应过大")

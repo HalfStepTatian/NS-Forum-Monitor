@@ -6,3 +6,6 @@
 !console.py
 !panel.html
 !stockping.py
+!config/
+config/*
+!config/sites.json

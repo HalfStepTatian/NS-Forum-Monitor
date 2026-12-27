@@ -1,7 +1,6 @@
 services:
   watch:
-    image: pathfinder:local
-    build: .
+    image: ghcr.io/halfsteptatian/pathfinder:latest
     restart: unless-stopped
     init: true
     read_only: true
@@ -11,7 +10,6 @@ services:
     ports:
       - "127.0.0.1:8179:8179"
     volumes:
-      - ./config:/app/config:ro
       - monitor-data:/data
     logging:
       options:

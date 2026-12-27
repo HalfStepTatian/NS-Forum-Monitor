@@ -1,6 +1,8 @@
 *
 !watch.py
+!labels.py
 !core.py
 !Dockerfile
 !console.py
 !panel.html
+!stockping.py

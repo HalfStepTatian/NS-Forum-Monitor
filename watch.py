@@ -10,7 +10,10 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit, urldefrag
 import xml.etree.ElementTree as ET
 import core as c
+import labels
 
+DMIT = "https://stock.qixi.me/"
+PPF = "https://stockping.meowvps.com/v1/products?merchant=ppf"
 DATA = Path("/data")
 AUTH = DATA / "bot.json"
 TZ = dt.timezone(dt.timedelta(hours=8))
@@ -42,12 +45,24 @@ def sites(config=None):
         s = dict({"include": [], "exclude": [], "interval": 120, "strict": False}, **s)
         if s["type"] == "nodeseek":
             s["url"] = c.RSS
-        if (s["type"] not in ("feed", "nodeseek", "links", "page")
+        if s["type"] in ("dmit","ppf"):
+            s["url"] = PPF if s["type"]=="ppf" else DMIT + "api/state"
+            labels.validate(s)
+            if any(x["type"] == s["type"] for x in active):
+                raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")
+            if type(s["interval"]) != int or s["interval"] < 60:
+                raise c.Problem("补货检查间隔最短 60 秒")
+        if (s["type"] not in ("feed", "nodeseek", "links", "page", "dmit", "ppf")
                 or not url_ok(s["url"]) or type(s["interval"]) is not int
                 or not 30 <= s["interval"] <= 86400 or type(s["strict"]) is not bool
                 or not isinstance(s["name"], str) or not 1 <= len(s["name"]) <= 60):
             raise c.Problem(sid + " 类型、网址、名称或间隔不正确")
-        for key in ("include", "exclude"):
+        if (s.get("mode","all") not in ("all","custom","sale")
+                or s.get("scope","both") not in ("both","title","body")
+                or s.get("logic","any") not in ("any","all")):
+            raise c.Problem("请选择有效的筛选规则")
+        for key in ("include", "exclude", "categories", "authors"):
+            s.setdefault(key, [])
             if not isinstance(s[key], list) or not all(isinstance(x,str) and c.norm(x) for x in s[key]):
                 raise c.Problem(sid + " 关键词应为字符串数组")
         if s["type"] == "links" and not s.get("path_prefix", "").startswith("/"):
@@ -115,10 +130,50 @@ class Page(HTMLParser):
             self.anchor = None
 
 
+class StockPage(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.plans = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        d = dict(attrs)
+        pid = d.get("data-pid") or ""
+        title = (d.get("data-name") or "").strip()
+        flag = d.get("data-stock")
+        if not re.fullmatch("[0-9]{1,9}", pid) or not title or flag not in ("0","1"):
+            return
+        if pid in self.plans and self.plans[pid]["available"] != (flag=="1"):
+            raise c.Problem("同一套餐库存冲突，跳过本轮")
+        region = (d.get("data-region") or "").upper()[:20]
+        price = (d.get("data-price") or "价格待确认")[:60]
+        self.plans[pid] = dict(id=pid, title=title[:120], region=region,
+            price=price, available=flag=="1", body=f"{region} PID {pid} {price}",
+            date=now(), link="https://www.dmit.io/cart.php?a=add&pid=" + pid)
+
+
 def read_site(s, raw):
     kind, url = s["type"], s["url"]
     if kind == "nodeseek":
         return c.parse(raw)
+    if kind == "ppf":
+        rows = labels.read_ppf(raw, now())
+        labels.classify(s, rows)
+        return rows
+    if kind == "dmit":
+        if raw.lstrip().startswith(b'{'):
+            rows = [labels.decorate(p) for p in labels.read_json(raw, now())]
+            labels.classify(s, rows)
+            return rows
+        parser = StockPage()
+        parser.feed(raw.decode("utf-8"))
+        parser.close()
+        if not parser.plans:
+            raise c.Problem("DMIT 库存页缺少有效套餐，本轮保留原库存")
+        rows = [labels.decorate(p) for p in parser.plans.values()]
+        labels.classify(s, rows)
+        return rows
     if kind == "feed":
         return feed(raw, url)
     page = Page()
@@ -148,22 +203,75 @@ def read_site(s, raw):
     return [row]
 
 
+def reason(s, p):
+    """Empty means matched. Legacy NodeSeek configurations default to all boards."""
+    if p.get("stale"):
+        return "备用数据过期"
+    ns = s["type"] == "nodeseek"
+    mode = s.get("mode", "sale" if ns and s.get("strict") else "custom")
+    if mode == "all":
+        return ""
+    if s["type"] in ("dmit","ppf") and p.get("filter_reason"):
+        return p["filter_reason"]
+    if ns and mode == "sale" and not c.matches(p, dict(s, include=[], exclude=[])):
+        return "不符合 VPS 出售规则"
+    if ns and mode == "custom" and s.get("categories"):
+        if c.norm(p.get("category", "")) not in {c.norm(x) for x in s["categories"]}:
+            return "版块不符"
+    if ns and s.get("authors") and c.norm(p.get("author","")) not in {c.norm(x) for x in s["authors"]}:
+        return "作者不符"
+    scope = s.get("scope","both")
+    text = " ".join(c.norm(p[k]) for k in ("title","body") if scope in ("both",k))
+    for word in s["exclude"]:
+        if c.norm(word) in text:
+            return "排除 · " + word
+    check = all if s.get("logic") == "all" else any
+    if s["include"] and not check(c.norm(x) in text for x in s["include"]):
+        return "关键词不符"
+    return ""
+
+
 def match(s, p):
-    if s["type"] == "nodeseek":
-        return c.matches(p, s)
-    text = c.norm(p["title"] + " " + p["body"])
-    return (not s["include"] or any(c.norm(x) in text for x in s["include"])) and not any(
-        c.norm(x) in text for x in s["exclude"])
+    return not reason(s, p)
 
 
 def message(s, p):
+    if s["type"] in ("dmit","ppf"):
+        merchant = s["type"].upper()
+        hint = "库存以官网为准"
+        if merchant=="PPF":
+            route = "" if p.get("network")=="SCRAP" else " → "+p.get("network","")
+            hint = "PPFlight 官网套餐筛选 · "+p["region"]+route
+        if p.get("event_time"):
+            hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
+        model = p["title"] if merchant=="PPF" else f"{p['title']} · PID {p['id']}"
+        return (f"🧭 探路者 · {merchant} 补货提醒\n{model}\n"
+                f"{' ｜ '.join(p['tags'])}\n"
+                f"配置  {p.get('specs','待核实')}\n流量 / 带宽  {p.get('traffic','待核实')}\n"
+                f"价格  {p['price']}\n标签依据  {p['mapping']}\n"
+                f"上游检查  {p.get('checked','时间未知')}\n发现时间  {now() if p.get('event_time') else p['date']} 北京时间\n"
+                f"{hint}\n{p['link'] or '暂未核实该型号直达地址'}")
     if s["type"] == "nodeseek":
-        return c.render(p)
+        return c.render(p, "🔔 NodeSeek · " + (p.get("category") or "新帖")[:60])
     return "\n".join(x for x in ("🔔 " + s["name"], p["title"], p["author"],
                         "发现时间 " + p["date"] + " 北京时间", p["body"][:900], "🔗 " + p["link"]) if x)
 
 
 def update(s, rows, state):
+    if s["type"] in ("dmit","ppf"):
+        initial = "stock" not in state
+        stock = state.setdefault("stock", {})
+        pending = state.setdefault("pending", [])
+        changed = initial
+        for plan in rows:
+            pid, available = plan["id"], plan["available"]
+            if stock.get(pid) == available:
+                continue
+            if not initial and available and match(s, plan):
+                pending.append(message(s, plan))
+            stock[pid] = available
+            changed = True
+        return changed
     fresh = []
     known = set(state.get("seen", []))
     for p in rows:

@@ -1,0 +1,257 @@
+import json
+import re
+import subprocess
+import sys
+from urllib.parse import parse_qs,urlsplit,quote
+import core as c
+
+CITIES={"LAX":"美国洛杉矶","HKG":"中国香港","TYO":"日本东京"}
+NETWORKS={"PRO":"Pro 精品线路 · 大陆优化","EB":"EB 宽带优化 · 尽力路由","T1":"T1 国际线路 · Tier 1"}
+# 官网定价页 2026-12-27。空 PID 表示只核对到型号。
+OFFICIAL={
+    "HKG.AN5.EB.GIANT": "160",
+    "HKG.AN5.EB.LARGE": "159",
+    "HKG.AN5.EB.MEDIUM": "158",
+    "HKG.AN5.EB.MICRO": "157",
+    "HKG.AN5.EB.MINI": "156",
+    "HKG.AN5.PRO.GIANT": "129",
+    "HKG.AN5.PRO.LARGE": "128",
+    "HKG.AN5.PRO.MEDIUM": "127",
+    "HKG.AN5.PRO.MICRO": "126",
+    "HKG.AN5.PRO.MINI": "125",
+    "HKG.AS3.EB.MEDIUM": "214",
+    "HKG.AS3.EB.MICRO": "213",
+    "HKG.AS3.EB.MINI": "212",
+    "HKG.AS3.EB.STARTER": "211",
+    "HKG.AS3.EB.TINY": "210",
+    "HKG.AS3.PRO.MEDIUM": "269",
+    "HKG.AS3.PRO.MICRO": "268",
+    "HKG.AS3.PRO.MINI": "267",
+    "HKG.AS3.PRO.STARTER": "266",
+    "HKG.AS3.PRO.TINY": "265",
+    "HKG.AS3.T1.GIANT": "204",
+    "HKG.AS3.T1.LARGE": "203",
+    "HKG.AS3.T1.MEDIUM": "202",
+    "HKG.AS3.T1.MICRO": "201",
+    "HKG.AS3.T1.MINI": "200",
+    "HKG.AS3.T1.STARTER": "199",
+    "HKG.AS3.T1.TINY": "198",
+    "HKG.AS3.T1.WEE": "197",
+    "LAX.AN4.EB.GIANT": "",
+    "LAX.AN4.EB.LARGE": "",
+    "LAX.AN4.EB.MEDIUM": "",
+    "LAX.AN4.EB.MICRO": "",
+    "LAX.AN4.EB.MINI": "",
+    "LAX.AN4.PRO.GIANT": "",
+    "LAX.AN4.PRO.LARGE": "",
+    "LAX.AN4.PRO.MEDIUM": "",
+    "LAX.AN4.PRO.MICRO": "",
+    "LAX.AN4.PRO.MINI": "",
+    "LAX.AN5.EB.GIANT": "196",
+    "LAX.AN5.EB.LARGE": "195",
+    "LAX.AN5.EB.MEDIUM": "194",
+    "LAX.AN5.EB.MICRO": "193",
+    "LAX.AN5.EB.MINI": "192",
+    "LAX.AN5.PRO.GIANT": "98",
+    "LAX.AN5.PRO.LARGE": "61",
+    "LAX.AN5.PRO.MEDIUM": "82",
+    "LAX.AN5.PRO.MICRO": "81",
+    "LAX.AN5.PRO.MINI": "58",
+    "LAX.AN5.T1.G12C24G": "174",
+    "LAX.AN5.T1.G16C32G": "175",
+    "LAX.AN5.T1.G2C4G": "234",
+    "LAX.AN5.T1.G4C8G": "235",
+    "LAX.AN5.T1.G8C16G": "236",
+    "LAX.AN5.T1.V12C24G": "173",
+    "LAX.AN5.T1.V2C2G": "169",
+    "LAX.AN5.T1.V2C4G": "170",
+    "LAX.AN5.T1.V4C4G": "171",
+    "LAX.AN5.T1.V4C8G": "180",
+    "LAX.AN5.T1.V8C16G": "172",
+    "LAX.AS3.EB.MEDIUM": "264",
+    "LAX.AS3.EB.MICRO": "263",
+    "LAX.AS3.EB.MINI": "262",
+    "LAX.AS3.EB.POCKET": "260",
+    "LAX.AS3.EB.STARTER": "261",
+    "LAX.AS3.EB.TINY": "259",
+    "LAX.AS3.PRO.MEDIUM": "258",
+    "LAX.AS3.PRO.MICRO": "257",
+    "LAX.AS3.PRO.MINI": "256",
+    "LAX.AS3.PRO.POCKET": "254",
+    "LAX.AS3.PRO.STARTER": "255",
+    "LAX.AS3.PRO.TINY": "253",
+    "LAX.AS3.T1.MICRO": "274",
+    "LAX.AS3.T1.MINI": "273",
+    "LAX.AS3.T1.STARTER": "272",
+    "LAX.AS3.T1.TINY": "271",
+    "LAX.AS3.T1.WEE": "270",
+    "TYO.AS3.PRO.GIANT": "144",
+    "TYO.AS3.PRO.LARGE": "143",
+    "TYO.AS3.PRO.MEDIUM": "142",
+    "TYO.AS3.PRO.MICRO": "141",
+    "TYO.AS3.PRO.MINI": "140",
+    "TYO.AS3.PRO.STARTER": "139",
+    "TYO.AS3.PRO.TINY": "138",
+    "TYO.AS3.T1.GIANT": "229",
+    "TYO.AS3.T1.LARGE": "136",
+    "TYO.AS3.T1.MEDIUM": "135",
+    "TYO.AS3.T1.MICRO": "134",
+    "TYO.AS3.T1.MINI": "133",
+    "TYO.AS3.T1.STARTER": "132",
+    "TYO.AS3.T1.TINY": "131",
+    "TYO.AS3.T1.WEE": "228"
+}
+
+
+def validate(s):
+    for k,name in [('allow_re','包含'),('deny_re','排除')]:
+        pattern=s.get(k,'')
+        if not isinstance(pattern,str) or len(pattern)>180:
+            raise c.Problem(name+'正则最多 180 个字符')
+        try:
+            re.compile(pattern,re.I)
+        except (re.error,OverflowError,RecursionError) as exc:
+            raise c.Problem(name+'正则有误，位置 '+str(getattr(exc,'pos','未知'))) from None
+
+
+def classify(s,rows):
+    if s.get('mode')!='custom':
+        return
+    patterns=[s.get('allow_re',''),s.get('deny_re','')]
+    if not any(patterns):
+        return
+    # Run untrusted expressions in a bounded helper, never in the monitor thread.
+    program="""import sys,json,re
+patterns,names=json.load(sys.stdin)
+yes,no=[re.compile(x,re.I) if x else None for x in patterns]
+print(json.dumps([2 if no and no.search(n) else 1 if yes and not yes.search(n) else 0 for n in names]))"""
+    try:
+        r=subprocess.run([sys.executable,'-I','-S','-c',program],
+            input=json.dumps([patterns,[p['title'] for p in rows]]).encode(),
+            capture_output=True,timeout=2,check=True)
+    except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
+        raise c.Problem('正则执行超时或失败，请简化表达式') from None
+    for p,value in zip(rows,json.loads(r.stdout)):
+        p['filter_reason']=['','未命中包含正则','命中排除正则'][value]
+
+
+def decorate(p):
+    name=p['title']
+    parts=name.upper().split('.')
+    loc=parts[0]
+    net=next((x for x in parts[1:] if x in NETWORKS),'')
+    hw=next((x for x in parts[1:] if x in ('AS3','AN4','AN5')),'')
+    label=NETWORKS.get(net,'线路待核实')
+    if loc=='LAX':
+        label={'PRO':'Pro 精品线路 · CN2 GIA','EB':'EB 大陆优化 · CMIN2 尽力路由'}.get(net,label)
+    ref=OFFICIAL.get(name.upper())
+    if ref is None:
+        source='按型号推断'
+    elif not ref:
+        source='官网同名 · PID 待核'
+    elif ref==p['id']:
+        source='官网型号与 PID 一致'
+    else:
+        source='PID 不同 · 待核实'
+    if ref is None or (ref and ref!=p['id']):
+        label={'PRO':'Pro 精品线路（推断）','EB':'EB 宽带优化（推断）','T1':'T1 国际线路（推断）'}.get(net,'线路待核实')
+    p['network']=net or 'OTHER'
+    tags=[CITIES.get(loc,'地区待核实'),label]
+    if hw:
+        tags.append(hw)
+    elif p['region']=='SPECIAL':
+        tags.append('特价系列')
+    p['tags']=tags
+    p['mapping']=source
+    p['body']+=' '+' '.join(tags)+' '+p.get('specs','')
+    return p
+
+
+def read_json(raw,stamp):
+    d=json.loads(raw)
+    if d.get('ok') is not True or not d.get('items') or len(d['items'])!=d.get('count'):
+        raise c.Problem('第三方套餐列表不完整，保留上次库存')
+    plans={}
+    for x in d['items'].values():
+        pid=parse_qs(urlsplit(x.get('buy_link') or '').query).get('pid',[''])[0]
+        name=(x.get('name') or '').strip()[:120]
+        if not re.fullmatch('[0-9]{1,9}',pid) or pid in plans or not name or type(x.get('in_stock'))!=bool:
+            raise c.Problem('库存编号或状态异常，本次不更新')
+        def field(key):
+            return ' '.join(str(x.get(key) or '待核实').split())[:70]
+        price=field('price').replace(' USD','')
+        region='SPECIAL' if len(name.split('.'))==3 else name.split('.')[0].upper()
+        specs=f"{field('cpu')} · {field('memory')} 内存 · {field('disk')} 硬盘"
+        bw=re.sub(r'\s*@\s*',' / ',field('bandwidth'))
+        plans[pid]=dict(id=pid,title=name,price=price,available=x['in_stock'],
+            date=stamp,checked=field('last_checked'),region=region,specs=specs,traffic=bw,
+            body=f"{region} PID {pid} {price} {bw}",link="https://www.dmit.io/cart.php?a=add&pid="+pid)
+    return list(plans.values())
+
+
+# PPFlight direct product IDs, checked against the public catalog at www.ppflight.us.
+PPF_PRODUCTS = {
+    "US.LAX02 LITE S2":56, "US.LAX02 LITE M2":57, "US.LAX02 LITE L2":58,
+    "US.LAX02 PLUS S2":59, "US.LAX02 PLUS M2":60, "US.LAX02 PLUS L2":61,
+    "US.LAX02 GLIDE S3":70, "US.LAX02 GLIDE M3":71, "US.LAX02 GLIDE L3":72,
+    "US.LAX02 LIFT S3":73, "US.LAX02 LIFT S3+":74, "US.LAX02 LIFT M3":75,
+    "US.LAX02 LIFT L3":76, "US.LAX02 LIFT XL3":77,
+    "US.LAX01 边角料 S":83, "US.LAX01 边角料 M":84, "US.LAX01 边角料 L":85,
+}
+
+
+def ppf_pid(name,line,price):
+    key=" ".join(name.upper().split())
+    if key=="SG.JH01 CORE S":
+        if (line.upper()=="OVH" and price.get("currency")=="USD" and
+                price.get("cycle")=="year" and str(price.get("amount")) in ("48.6","48.60")):
+            return 90
+        return None
+    return PPF_PRODUCTS.get(key)
+
+
+def read_ppf(raw,stamp):
+    import datetime as dt
+    data=json.loads(raw)
+    products=data.get("products")
+    if not isinstance(products,list) or not products or len(products)!=data.get("count"):
+        raise c.Problem("PPF 套餐清单不完整，保留上次记录")
+    rows={}
+    for x in products:
+        key=x.get("id","")
+        name=(x.get("name") or "").strip()[:120]
+        active=x.get("in_stock")
+        if (x.get("merchant")!="ppf" or not key.startswith("ppf:") or key in rows
+                or not name or type(active)!=bool
+                or x.get("status")!=("in_stock" if active else "sold_out")):
+            raise c.Problem("PPF 型号或库存标记异常，本轮跳过")
+        region=name.split()[0].upper()
+        city="美国洛杉矶" if region.startswith("US.LAX") else "新加坡" if region.startswith("SG.") else region
+        line=(x.get("line") or "未标注")[:70]
+        route={"SCRAP":"边角料 · 线路未标注","OVH":"OVH 网络",
+               "CN2-GIA":"电信 CN2 GIA","CN2/CUGVIP/CMIN2":"CN2 / 联通 CUGVIP / 移动 CMIN2",
+               "9929CMIN2/CUGVIP/CMIN2":"9929CMIN2 / 联通 CUGVIP / 移动 CMIN2"}.get(line,line)
+        tags=[city,region,route]
+        spec=x.get("spec") or {}
+        ram=spec.get("ram_mb")
+        mem=(f"{ram//1024}GB" if ram%1024==0 else f"{ram}MB") if isinstance(ram,int) and ram>0 else "未知"
+        details=f"{spec.get('cpu') or '?'} 核 · {mem} 内存 · {spec.get('disk_gb') or '?'}GB {spec.get('disk_type') or '硬盘'}"
+        traffic="不限流量" if spec.get('traffic_unlimited') else f"{spec.get('traffic_gb') or '?'}GB/月"
+        traffic+=f" / {spec.get('port_mbps') or '?'}Mbps"
+        price=(x.get('price') or {}).get('text') or '价格待核实'
+        try:
+            when=dt.datetime.fromisoformat(x['last_checked'])
+            if not when.tzinfo:
+                raise ValueError()
+            checked=when.astimezone(dt.timezone(dt.timedelta(hours=8))).strftime('%m-%d %H:%M:%S')
+        except (ValueError,TypeError,KeyError):
+            checked='未知'
+        pid=ppf_pid(name,line,x.get("price") or {})
+        # Official catalog uses client-side filters. A text fragment only targets visible cards.
+        card=" ".join(name.split()[1:])
+        link="https://www.ppflight.com/buy?locale=zh_CN#:~:text="+quote(card,safe="") if pid and card else ""
+        rows[key]=dict(id=key,title=name,region=region,network=line,tags=tags,price=price,pid=pid,
+            available=active,specs=details,traffic=traffic,checked=checked,date=stamp,
+            mapping='StockPing 第三方数据',link=link,
+            body=' '.join(tags+[line,details,traffic,price]))
+    return list(rows.values())

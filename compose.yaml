@@ -1,5 +1,6 @@
 services:
   watch:
+    image: pathfinder:local
     build: .
     restart: unless-stopped
     init: true
@@ -14,7 +15,7 @@ services:
       - monitor-data:/data
     logging:
       options:
-        max-size: "5m"
-        max-file: "3"
+        max-size: "256k"
+        max-file: "1"
 volumes:
   monitor-data: {}

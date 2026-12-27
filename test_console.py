@@ -9,6 +9,46 @@ import console as app
 
 
 class ConsoleTests(unittest.TestCase):
+    def test_summary(self):
+        row=dict(available=True,title="LIFT S3",price="$6",tags=["LA"],specs="1C",
+                 traffic="500GB",link="https://example.org",body="")
+        rows=[row,dict(row,title="hidden",filter_reason="排除"),dict(row,title="empty",available=False)]
+        for name in ["ppf","dmit"]:
+            site=dict(type=name,mode="custom",include=[],exclude=[])
+            state={"stock":{},"pending":[]}
+            self.assertEqual(app.snapshot(site,rows,state,False),1)
+            self.assertIn("LIFT S3",state["pending"][0])
+            self.assertNotIn("hidden",state["pending"][0])
+            self.assertNotIn("empty",state["pending"][0])
+            self.assertEqual(app.snapshot(site,rows,json.loads(json.dumps(state)),False),0)
+            self.assertEqual(app.snapshot(site,[],state,True),1)
+            self.assertIn("有货 0 款",state["pending"][-1])
+            self.assertGreater(app.snapshot(site,[row]*130,state,True),1)
+            self.assertTrue(all(len(m.encode("utf-16-le"))<=8192 for m in state["pending"]))
+
+    def test_event_limit(self):
+        with patch.multiple(app,events=app.collections.deque(maxlen=200),stats={}):
+            site=dict(id="ppf",name="PPF")
+            for i in range(200):
+                app.log(site,str(i))
+            self.assertEqual(len(app.events),200)
+            app.log(site,"next")
+            self.assertEqual(len(app.events),1)
+            self.assertEqual(app.events[0][3],"next")
+
+    def test_snapshot_api(self):
+        s=dict(type="ppf",id="ppf",name="PPF")
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(app,BOT=Path(tmp)/"bot.json",
+                sessions={"ok":app.time.time()+30},running={"ppf":(s,threading.Event(),None)},
+                requests=set(),last_request={},events=app.collections.deque(maxlen=200)):
+            app.BOT.touch()
+            with self.assertRaises(app.c.Problem):
+                app.api("snapshot",s,"")
+            app.api("snapshot",s,"ok")
+            self.assertEqual(app.requests,{"ppf"})
+            with self.assertRaises(app.c.Problem):
+                app.api("snapshot",s,"ok")
+
     def test_flow(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -33,7 +73,7 @@ class ConsoleTests(unittest.TestCase):
                 call("remove",400,id="ns")
                 call("login",first=True,password="temporary-test-only")
                 rows=call("status")["sites"]
-                self.assertEqual(len(rows),4)
+                self.assertEqual(len(rows),6)
                 sample=dict(rows[1],enabled=True)
                 call("save",site=sample)
                 saved=call("status")["sites"][-1]

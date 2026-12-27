@@ -42,7 +42,121 @@ class Tests(unittest.TestCase):
 
     def test_ns(self):
         self.assertTrue(w.match(self.ns,dict(category="trade",title="出一台新商家 VPS",body="")))
-        self.assertFalse(w.match(self.ns,dict(category="trade",title="求购 VPS",body="")))
+        for category in ("trade","daily",""):
+            p=dict(category=category,title="求购 VPS",body="美国",author="Alice")
+            self.assertTrue(w.match(self.ns,p))
+            self.assertFalse(w.match(dict(self.ns,mode="sale"),p))
+        s=dict(self.ns,mode="custom",include=["vps","美国"],logic="all",authors=["alice"])
+        self.assertTrue(w.match(s,p))
+        self.assertFalse(w.match(dict(s,scope="title"),p))
+        self.assertFalse(w.match(dict(s,categories=["trade"]),p))
+        self.assertFalse(w.match(dict(s,exclude=["求购"]),p))
+        self.assertTrue(w.match(dict(s,mode="all",exclude=["求购"]),p))
+
+    def test_all_posts(self):
+        s=dict(self.ns)
+        s.pop("mode")
+        p=dict(id="2",category="daily",title="闲聊",body="内容",date="今天",author="a",link="https://www.nodeseek.com/post-2-1")
+        state=dict(seen=["1"],pending=[])
+        w.update(s,[p,p],state)
+        w.update(s,[p],state)
+        self.assertEqual(len(state["pending"]),1)
+        self.assertIn("daily",state["pending"][0])
+        self.assertNotIn("VPS 出售",state["pending"][0])
+
+    def test_stock_changes(self):
+        s = next(x for x in w.sites() if x["type"]=="dmit")
+        s=dict(s,mode="all")
+        def parse(pid,flag):
+            return w.read_site(s, f'<a data-pid="{pid}" data-name="HKG.Pro" data-stock="{flag}" data-price="$10" data-region="hkg"></a>'.encode())[0]
+        state={}
+        off,on,new=parse(1,0),parse(1,1),parse(2,1)
+        w.update(s,[off,new],state)
+        self.assertFalse(state["pending"])
+        w.update(s,[new],state)
+        w.update(s,[on,new],state)
+        w.update(s,[on,new],state)
+        self.assertEqual(len(state["pending"]),1)
+        self.assertIn("https://www.dmit.io/cart.php?a=add&pid=1",state["pending"][0])
+        w.update(s,[off],state)
+        w.update(s,[on,parse(3,1)],state)
+        self.assertEqual(len(state["pending"]),3)
+        w.update(dict(s,mode="custom",exclude=["HKG"]),[parse(4,1)],state)
+        self.assertEqual(len(state["pending"]),3)
+        with self.assertRaises(w.c.Problem):
+            w.read_site(s,b"<html>error</html>")
+        with self.assertRaises(w.c.Problem):
+            w.sites([dict(s,interval=30)])
+
+    def test_chinese_labels(self):
+        s=next(i for i in w.sites() if i['type']=='dmit')
+        plans=['LAX.AS3.Pro.TINY','LAX.EB.Wee','HKG.AS3.Pro.TINY','TYO.Pro.Shinagawa','LAX.AN5.T1.MINI']
+        data=dict(ok=True,count=len(plans),items={str(n):dict(name=name,in_stock=False,
+            buy_link=f'https://www.dmit.io/cart.php?a=add&pid={n}',cpu='1核',disk='20G',
+            memory='2GB',bandwidth='1000GB @1Gbps',price='$11.90 USD/月',last_checked='12-27 09:56')
+            for n,name in enumerate(plans,253)})
+        raw=json.dumps(data).encode()
+        rows=w.read_site(s,raw)
+        self.assertEqual(s['mode'],'all')
+        self.assertTrue(all(w.match(s,p) for p in rows))
+        self.assertEqual([p['network'] for p in rows],['PRO','EB','PRO','PRO','T1'])
+        self.assertIn('中国香港',w.message(s,rows[2]))
+        self.assertIn('日本东京',w.message(s,rows[3]))
+        state={}
+        w.update(s,rows,state)
+        for p in rows:
+            p['available']=True
+        w.update(s,rows,state)
+        w.update(s,rows,state)
+        self.assertEqual(len(state['pending']),5)
+        s=dict(s,mode='custom',allow_re=r'^LAX\.',deny_re=r'\.T1\.')
+        self.assertEqual([w.match(s,p) for p in w.read_site(s,raw)],[True,True,False,False,False])
+        msg=w.message(s,rows[0])
+        for x in ['美国洛杉矶','CN2 GIA','1000GB','1Gbps','12-27 09:56','2GB']:
+            self.assertIn(x,msg)
+        deny=dict(s,deny_re='tiny')
+        self.assertFalse(w.match(deny,w.read_site(deny,raw)[0]))
+        with self.assertRaises(w.c.Problem):
+            w.sites([dict(s,allow_re='(')])
+
+    def test_ppf(self):
+        s=next(i for i in w.sites() if i['type']=='ppf')
+        self.assertEqual(s['interval'],60)
+        x=dict(merchant='ppf',id='ppf:US.LAX02 LIFT S3',name='US.LAX02 LIFT S3',
+            line='CN2/CUGVIP/CMIN2',status='sold_out',in_stock=False,
+            spec=dict(cpu=1,ram_mb=768,disk_gb=10,disk_type='NVMe',traffic_gb=500,port_mbps=300),
+            price=dict(text='$6/月'),last_checked='2026-12-27T02:00:00+00:00')
+        y=dict(x,id='ppf:SG.JH01 Core S',name='SG.JH01 Core S',line='OVH',price=dict(amount=48.6,currency='USD',cycle='year',text='$48.60/年'),status='in_stock',in_stock=True)
+        def parse(rule,*plans):
+            return w.read_site(rule,json.dumps(dict(count=len(plans),products=plans)).encode())
+        state={}
+        w.update(s,parse(s,x,y),state)
+        self.assertEqual(state['pending'],[])
+        on=dict(x,status='in_stock',in_stock=True)
+        for _ in range(2):
+            w.update(s,parse(s,on,y),state)
+        self.assertEqual(len(state['pending']),1)
+        for v in ['PPF 补货','洛杉矶','联通 CUGVIP','768MB','500GB/月','10:00:00','https://www.ppflight.com/buy?locale=zh_CN#:~:text=LIFT%20S3']:
+            self.assertIn(v,state['pending'][0])
+        self.assertEqual(parse(s,y)[0]['pid'],90)
+        self.assertFalse(parse(s,dict(y,line='BGP'))[0]['link'])
+        self.assertFalse(parse(s,dict(x,name='Unknown'))[0]['link'])
+        self.assertEqual(parse(s,dict(x,name='US.LAX02 LIFT S3+'))[0]['pid'],74)
+        self.assertEqual(parse(s,dict(x,name='US.LAX02 LIFT S3+'))[0]['link'],'https://www.ppflight.com/buy?locale=zh_CN#:~:text=LIFT%20S3%2B')
+        with patch.object(w.c,'tg') as send:
+            w.c.send(dict(token='dummy',chat_id=1),state['pending'][0])
+            e=send.call_args.kwargs['entities'][0]
+            content=state['pending'][0].encode('utf-16-le')
+            self.assertEqual(content[e['offset']*2:(e['offset']+e['length'])*2].decode('utf-16-le'),x['name'])
+            self.assertEqual(e['url'],'https://www.ppflight.com/buy?locale=zh_CN#:~:text=LIFT%20S3')
+        rule=dict(s,mode='custom',allow_re='LIFT|Core',deny_re='SG')
+        self.assertEqual([w.match(rule,p) for p in parse(rule,x,y)],[True,False])
+        self.assertIn('新加坡',w.message(s,parse(s,y)[0]))
+        for bad in [[],[on,on],[dict(on,in_stock=False)],[dict(on,merchant='other')]]:
+            with self.assertRaises(w.c.Problem):
+                parse(s,*bad)
+        with self.assertRaises(w.c.Problem):
+            w.sites([s,dict(s,id='ppf2')])
 
     def test_worker(self):
         data = [b'<a href="/threads/1">Old</a>',b'<a href="/threads/2">New</a>']

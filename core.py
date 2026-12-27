@@ -68,8 +68,16 @@ def tg(token, method, **data):
 
 
 def send(auth, message):
+    options = {}
+    lines = message.splitlines()
+    if (len(lines)>=3 and lines[0]=="🧭 探路者 · PPF 补货提醒" and
+            re.fullmatch(r"https://www[.]ppflight[.]com/buy[?]locale=zh_CN#:~:text=[a-zA-Z0-9%_-]+",lines[-1])):
+        # Telegram offsets count UTF-16 code units, including the compass emoji.
+        options["entities"]=[dict(type="text_link",url=lines[-1],
+            offset=len((lines[0]+"\n").encode("utf-16-le"))//2,
+            length=len(lines[1].encode("utf-16-le"))//2)]
     tg(auth["token"], "sendMessage", chat_id=auth["chat_id"], text=message,
-       link_preview_options={"is_disabled": True})
+       link_preview_options={"is_disabled": True}, **options)
 
 
 def clean(value):
@@ -106,8 +114,8 @@ def parse(raw):
                           author=clean(creator or "未知").replace("\n", " "), date=stamp,
                           category=(item.findtext("category") or "").strip().lower(),
                           link="https://www.nodeseek.com/post-" + pid + "-1")
-    if not posts or not any(p["category"] for p in posts.values()):
-        raise Problem("没有读到有效帖子或版块，请检查 RSS")
+    if not posts:
+        raise Problem("没有读到有效帖子，请检查 RSS")
     return sorted(posts.values(), key=lambda p: int(p["id"]))
 
 
@@ -150,11 +158,11 @@ def matches(p, conf):
                 (SELL.search(body[:60]) or re.search(r"包push|明盘|原价走|剩余价值走", both)))
 
 
-def render(p):
+def render(p, heading="🐔 NodeSeek · VPS 出售"):
     body = p["body"] or "订阅源未提供正文，请打开原帖查看。"
     if len(body) > 1450:
         body = body[:1450] + "…"
-    return (f"🐔 NodeSeek · VPS 出售\n{p['title'][:250]}\n"
+    return (f"{heading}\n{p['title'][:250]}\n"
             f"👤 {p['author'][:64]} · {p['date']} 北京时间\n\n"
             f"正文摘要\n{body}\n\n🔗 原帖 {p['link']}")
 

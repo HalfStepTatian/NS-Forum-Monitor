@@ -192,3 +192,76 @@ class OfficialPPFTests(unittest.TestCase):
         self.assertEqual(source,'PPF 官方 API')
         self.assertTrue(rows[1]['available'])
         self.assertIn('待核实',rows[1]['price'])
+
+
+class EnhancedDMITTests(unittest.TestCase):
+    def setUp(self):
+        self.s=task('dmit')
+        self.now=sp.dt.datetime.now(sp.w.TZ)
+
+    def _prod(self,pid,name,in_stock=False,offset_sec=0,qty=None,last_change=None):
+        ts=(self.now-sp.dt.timedelta(seconds=offset_sec)).isoformat()
+        return dict(id=f'dmit:{pid}',merchant='dmit',name=name,in_stock=in_stock,
+                    status='in_stock' if in_stock else 'sold_out',last_checked=ts,
+                    stock_qty=qty,unlimited=False,last_change=last_change,
+                    price=dict(text='$11.9/月'),spec=dict(cpu=1,ram_mb=2048,disk_gb=20,port_mbps=1000,traffic_gb=1024))
+
+    def test_partial_stale_primary_and_qty_fields(self):
+        src=sp.DMITSource()
+        p1=self._prod(253,'LAX.AS3.Pro.TINY',True,offset_sec=5,qty=3,last_change=self.now.isoformat())
+        p2=self._prod(254,'LAX.AS3.Pro.Pocket',False,offset_sec=300)
+        with patch.object(sp.c,'request',side_effect=[
+            json.dumps(dict(count=2,products=[p1,p2])),
+            TimeoutError(),
+        ]):
+            rows,source,warn=src.catalog(self.s)
+        self.assertEqual(source,'StockPing')
+        self.assertIn('1 款检查滞后',warn)
+        by_id={r['id']:r for r in rows}
+        self.assertFalse(by_id['253'].get('stale'))
+        self.assertEqual(by_id['253']['qty_text'],'余量 3')
+        self.assertTrue(by_id['253']['last_change'])
+        self.assertTrue(by_id['254'].get('stale'))
+        msg=sp.w.message(self.s,by_id['253'])
+        self.assertIn('余量 3',msg)
+        self.assertIn('上次变动',msg)
+
+    def test_cross_check_note_and_stale_backup_backoff(self):
+        src=sp.DMITSource()
+        p1=self._prod(253,'LAX.AS3.Pro.TINY',False,offset_sec=5)
+        fresh_backup=[dict(id='253',title='LAX.AS3.Pro.TINY',available=True,mapping='old',checked=sp.w.now()[5:])]
+        with patch.object(sp.w,'read_site',return_value=fresh_backup), patch.object(sp.c,'request',side_effect=[
+            json.dumps(dict(count=1,products=[p1])), b'backup'
+        ]):
+            rows,_,warn=src.catalog(self.s)
+        self.assertFalse(rows[0]['available'])
+        self.assertIn('备用源显示有货',rows[0]['cross_note'])
+        self.assertIn('库存差异',warn)
+
+        # Backup all stale -> backoff triggers on subsequent allow_backoff=True calls
+        stale_backup=[dict(id='188',title='LAX.EB.Wee',available=False,mapping='old',checked='01-01 00:00')]
+        with patch.object(sp.w,'read_site',return_value=stale_backup), patch.object(sp.c,'request',side_effect=[
+            json.dumps(dict(count=1,products=[p1])), b'backup',
+            json.dumps(dict(count=1,products=[p1]))
+        ]) as req:
+            rows1,_,warn1=src.catalog(self.s,allow_backoff=True)
+            rows2,_,warn2=src.catalog(self.s,allow_backoff=True)
+        self.assertEqual(req.call_count,3)
+        self.assertEqual(len(rows1),2)
+        self.assertEqual(len(rows2),2)
+        self.assertIn('滞后',warn1)
+        self.assertIn('滞后',warn2)
+
+    def test_dmit_diagnose_cloudflare_403(self):
+        p1=self._prod(253,'LAX.AS3.Pro.TINY',True,offset_sec=5)
+        rss=b'<rss><channel><item><title>Notice</title><link>https://dmit.news/a</link></item></channel></rss>'
+        cf_err=sp.urllib.error.HTTPError(sp.DMIT_OFFICIAL_PRICING,403,'Forbidden',{'Server':'cloudflare','cf-mitigated':'challenge'},None)
+        with patch.object(sp.c,'request',side_effect=[json.dumps(dict(count=1,products=[p1])).encode(),rss,TimeoutError()]), \
+             patch.object(sp.urllib.request,'urlopen',side_effect=cf_err):
+            checks=sp.dmit_diagnose()
+        self.assertEqual(len(checks),4)
+        self.assertTrue(checks[0]['ok'])
+        self.assertTrue(checks[1]['ok'])
+        self.assertFalse(checks[2]['ok'])
+        self.assertFalse(checks[3]['ok'])
+        self.assertIn('Cloudflare',checks[3]['detail'])

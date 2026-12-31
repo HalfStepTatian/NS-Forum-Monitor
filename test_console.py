@@ -73,7 +73,13 @@ class ConsoleTests(unittest.TestCase):
                 call("remove",400,id="ns")
                 call("login",first=True,password="temporary-test-only")
                 rows=call("status")["sites"]
-                self.assertEqual(len(rows),6)
+                self.assertEqual(len(rows),7)
+                dmit=next(x for x in rows if x["id"]=="dmit")
+                call("save",id="dmit",site=dict(dmit,interval=90))
+                self.assertEqual(next(x for x in call("status")["sites"] if x["type"]=="dmit")["id"],"dmit")
+                with patch.object(app.sp,"dmit_diagnose",return_value=[dict(name="StockPing",ok=True,ms=12,detail="ok")]):
+                    diag=call("dmit_diagnose")
+                    self.assertIn("StockPing",diag["message"])
                 sample=dict(rows[1],enabled=True)
                 call("save",site=sample)
                 saved=call("status")["sites"][-1]

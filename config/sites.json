@@ -75,5 +75,16 @@
     "exclude": [],
     "allow_re": "",
     "deny_re": ""
+  },
+  {
+    "id": "dmit-news",
+    "name": "DMIT 官方公告",
+    "type": "feed",
+    "url": "https://dmit.news/feed.xml",
+    "mode": "all",
+    "enabled": true,
+    "interval": 300,
+    "include": [],
+    "exclude": []
   }
 ]

@@ -256,7 +256,7 @@ function fields(){
  }
  el.url.required=!ns&&!dm;el.path_prefix.required=el.type.value==='links';
  if(dm){
-  $('hint').textContent='StockPing SSE 实时接收补货和售罄，断线自动补漏。间隔只用于全量校准。首次汇总有货套餐，此后仅推送补货或新增有货套餐。选择自定义规则后可用正则。正文包含中文标签、配置、流量和价格。间隔至少 60 秒。';
+  $('hint').textContent='StockPing SSE 实时接收补货和售罄，断线自动补漏，并与 DMIT 中文网交叉比对（备用源滞后时自动退避）。另内置 DMIT 官方公告 RSS（dmit.news）。首次汇总有货套餐，此后仅推送补货或新增有货套餐。间隔至少 60 秒。';
   return
  }
  $('hint').textContent=m==='all'?(ns?'全站 RSS 中每条新帖都会推送，包含求购、讨论等内容。发帖高峰时消息较多。':'每次发现新内容都会推送。'):(m==='sale'?'先识别交易区 VPS 出售帖，再应用下方条件。严格模式可能漏掉冷门品牌。':'只推送符合以上条件的新内容。')+' 点击「预览匹配」可检查效果。';
@@ -360,7 +360,23 @@ function renderStock(){
   if(stream.last_event)bar.append(node('span','最近事件 '+stream.last_event));
   if(stream.warning)bar.append(node('span',stream.warning,'warn'));
  }
- if(!isPPF){const link=node('a','备用源 · DMIT 中文网 ↗');link.href='https://stock.qixi.me/';link.rel='noreferrer';link.target='_blank';bar.append(link)}
+ if(!isPPF){
+  const link=node('a','备用源 · DMIT 中文网 ↗');link.href='https://stock.qixi.me/';link.rel='noreferrer';link.target='_blank';
+  const news=node('a','官方公告 · DMIT NEWS ↗');news.href='https://dmit.news/';news.rel='noreferrer';news.target='_blank';
+  const diag=node('button','检测数据源','ghost');diag.type='button';
+  diag.onclick=async()=>{
+   diag.disabled=true;
+   try{
+    notify('正在检测 DMIT 各数据源与官网可达性…');
+    const out=await api('dmit_diagnose');
+    for(let i of ['editor','binding','pass'])$(i).hidden=true;
+    $('title').textContent='DMIT 数据源实时检测';
+    $('result').textContent=out.message;
+    modal.showModal();
+   }catch(err){notify(err.message)}finally{diag.disabled=false}
+  };
+  bar.append(link,news,diag);
+ }
  $('query').placeholder=isPPF?'搜索型号、配置或线路':'搜索型号、线路或 PID';
  for(const k of ['region','network']){
   const opts=isPPF?[[ '',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?p.tags[0]+' '+p.region:p.network==='SCRAP'?'边角料':p.network])).entries()].sort()]:originalOptions[k];
@@ -384,8 +400,9 @@ function renderStock(){
   const detail=isPPF?'PID '+code+' · '+p.source+' · '+(p.link?'官网筛选 · '+p.region+(p.network==='SCRAP'?'':' → '+p.network):'暂无官方链接'):'PID '+code+' · '+p.mapping;
   if(isPPF||view!==0)meta.append(node('small',detail));else meta.title=detail;if(!isPPF&&p.source==='DMIT 中文网'&&view===0)meta.append(node('small',p.source));
   if(p.reason)meta.append(node('small','已排除 · '+p.reason));
-  const spec=node('div',p.specs,'spec'),price=node('div',p.price,'price');
-  spec.append(node('small',p.traffic));price.append(node('small',p.checked||'时间未知'));
+  if(p.cross_note)meta.append(node('small',p.cross_note));
+  const spec=node('div',p.specs,'spec'),price=node('div',p.price+(p.qty_text?' · '+p.qty_text:''),'price');
+  spec.append(node('small',p.traffic));price.append(node('small',(p.checked||'时间未知')+(p.last_change?' · 变动 '+p.last_change:'')));
   line.append(meta,spec,price,node('span',p.stale?'待核实':p.available?'有货':'缺货','tag'+(p.available&&!p.stale?'':' off')));return line
  });
  $('stockList').replaceChildren(...items);

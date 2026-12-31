@@ -377,7 +377,7 @@ def api(action, data, sid):
                 rows.remove(old)
             else:
                 s = dict(data["site"])
-                same = old and (s.get("type")==old.get("type")=="ppf" or all(s.get(k)==old.get(k) for k in ("url","type","path_prefix","start","end")))
+                same = old and (s.get("type")==old.get("type") in ("ppf","dmit","nodeseek") or all(s.get(k)==old.get(k) for k in ("url","type","path_prefix","start","end")))
                 s["id"] = old_id if same else secrets.token_hex(8)
                 checked(s)
                 if old:
@@ -388,10 +388,19 @@ def api(action, data, sid):
             c.put(CONFIG, rows)
             log(old if action=="remove" else s,"已移除站点" if action=="remove" else "已保存监控规则","设置")
             return {"message":"设置已保存，监控将自动更新"}
+        if action == "dmit_diagnose":
+            now = time.monotonic()
+            if now - last_request.get("_dmit_diag", -60) < 30:
+                raise c.Problem("请间隔 30 秒再重新检测数据源")
+            last_request["_dmit_diag"] = now
         if action == "confirm":
             if pairing.get("until",0) < time.time() or pairing.get("sid")!=sid:
                 raise c.Problem("请重新发起绑定")
             pair = pairing.copy()
+    if action == "dmit_diagnose":
+        checks = sp.dmit_diagnose()
+        lines = [f"{'✅' if x['ok'] else '⚠️'} {x['name']}（{x['ms']} ms）：{x['detail']}" for x in checks]
+        return {"checks": checks, "message": "\n".join(lines)}
     if action == "preview":
         site = checked(dict(data["site"],id="preview",enabled=True))
         s = w.sites([site])[0]

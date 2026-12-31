@@ -119,6 +119,18 @@ class Tests(unittest.TestCase):
         with self.assertRaises(w.c.Problem):
             w.sites([dict(s,allow_re='(')])
 
+    def test_special_labels_and_pricing_sync(self):
+        p=w.labels.decorate(dict(id='188',title='LAX.EB.Wee',region='SPECIAL',body=''))
+        self.assertEqual(p['mapping'],'特价系列 · PID 一致')
+        self.assertIn('特价系列',p['tags'])
+        html='<div><h3>LAX.AS3.Pro.TINY</h3><a href="/cart.php?a=add&pid=253">Order</a></div><div><h3>LAX.AN5.Pro.ULTRA</h3><a href="/cart.php?a=add&pid=999">Order</a></div>'
+        parsed=w.labels.parse_official_pricing(html)
+        self.assertEqual(parsed['LAX.AS3.PRO.TINY'],'253')
+        self.assertEqual(parsed['LAX.AN5.PRO.ULTRA'],'999')
+        diff=w.labels.diff_official(parsed)
+        self.assertEqual(diff['added'],{'LAX.AN5.PRO.ULTRA':'999'})
+        self.assertEqual(diff['changed'],{})
+
     def test_ppf(self):
         s=next(i for i in w.sites() if i['type']=='ppf')
         self.assertEqual(s['interval'],15)

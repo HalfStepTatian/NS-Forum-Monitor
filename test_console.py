@@ -132,6 +132,61 @@ class ConsoleTests(unittest.TestCase):
                     retry,failures=app.deliver(site, threading.Event(), state, state_path, retry, failures)
                     self.assertEqual(state["pending"], [])
 
+    def test_env_bootstrap_and_settings_and_direct_pair(self):
+        import os
+        dummy_token = "123456:abcdefghijklmnopqrstuvwxyz"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {
+                "PF_ADMIN_PASSWORD": "env-init-password-123",
+                "PF_TG_TOKEN": dummy_token,
+                "PF_TG_CHAT_ID": "-1009876543210",
+                "PF_TG_BOT_NAME": "my_env_bot",
+                "PF_SITES_JSON": json.dumps([{"id": "ns", "name": "NodeSeek", "type": "nodeseek", "mode": "all", "interval": 90}]),
+                "PF_TZ_OFFSET": "9",
+                "PF_LOG_LIMIT": "300",
+            }
+            with patch.dict(os.environ, env, clear=False), patch.multiple(
+                app, root=root, ADMIN=root/"admin.json", BOT=root/"bot.json", CONFIG=root/"sites.json",
+                sessions={}, pairing={}, events=app.collections.deque(maxlen=200),
+            ):
+                app.bootstrap()
+                self.assertTrue(app.ADMIN.exists())
+                self.assertTrue(app.BOT.exists())
+                self.assertTrue(app.CONFIG.exists())
+                self.assertEqual(app.events.maxlen, 300)
+                self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
+                # Bootstrap does not overwrite existing password/bot/sites
+                with patch.dict(os.environ, {"PF_ADMIN_PASSWORD": "other-password-9999", "PF_TG_CHAT_ID": "111"}, clear=False):
+                    app.bootstrap()
+                self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
+
+                sid = app.api("login", {"password": "env-init-password-123"}, "")["cookie"]
+                st = app.api("status", {}, sid)
+                self.assertEqual(st["settings"]["tz_offset"], 9)
+                self.assertEqual(st["bot_info"]["chat_id"], "-1009876543210")
+                self.assertTrue(st["bot_info"]["from_env"])
+                self.assertNotIn(dummy_token, json.dumps(st))
+
+                app.api("settings_save", {"settings": {"panel_refresh": 25, "tz_offset": 8}}, sid)
+                self.assertEqual(app.PANEL_REFRESH, 25)
+                app.api("settings_reset", {}, sid)
+                self.assertEqual(app.PANEL_REFRESH, 10)
+
+                with patch.object(app.c, "tg", return_value={"username": "directbot"}), patch.object(app.c, "send") as snd:
+                    app.api("pair_direct", {"token": dummy_token, "chat_id": "-100123456"}, sid)
+                    self.assertEqual(snd.call_count, 1)
+                self.assertEqual(app.c.load(app.BOT)["name"], "@directbot")
+                self.assertFalse(app.c.load(app.BOT)["from_env"])
+
+                app.api("sites_import", {"sites": [{"id": "dmit", "name": "DMIT", "type": "dmit", "mode": "all", "interval": 120}]}, sid)
+                self.assertEqual([s["id"] for s in app.configs()], ["dmit"])
+                self.assertFalse((root / "state-ns.json").exists())
+                # Reset global runtime back to default timezone/limits after test
+                app.settings.reset_web(root)
+                with patch.dict(os.environ, {}, clear=True):
+                    app.apply_runtime()
+
 
 if __name__=="__main__":
     unittest.main()

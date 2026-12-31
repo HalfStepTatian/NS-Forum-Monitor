@@ -9,6 +9,23 @@ services:
       - no-new-privileges:true
     ports:
       - "127.0.0.1:8179:8179"
+    # 可选环境变量：全部参数均同时支持 Web 控制台在线配置与环境变量管理
+    # 默认优先级：Web 配置 > 环境变量 > 默认值；设置 PF_ENV_OVERRIDE=true 可强制锁定环境变量
+    # environment:
+    #   PF_ADMIN_PASSWORD: "change-me-12+chars"
+    #   PF_TG_TOKEN: "123456:your-bot-token"
+    #   PF_TG_CHAT_ID: "123456789"
+    #   PF_TZ_OFFSET: "8"
+    #   PF_DMIT_INTERVAL: "120"
+    #   PF_NS_INTERVAL: "60"
+    #   PF_DMIT_NEWS_INTERVAL: "300"
+    #   PF_PANEL_REFRESH: "10"
+    #   PF_LOG_LIMIT: "200"
+    #   PF_MAX_PENDING: "100"
+    #   PF_HTTP_TIMEOUT: "18"
+    #   PF_SEND_INTERVAL: "1.2"
+    #   PF_ALLOW_PRIVATE_URLS: "false"
+    #   PF_ENV_OVERRIDE: "false"
     pids_limit: 64
     mem_limit: 256m
     volumes:

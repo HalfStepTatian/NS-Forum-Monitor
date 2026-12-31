@@ -56,6 +56,35 @@ ssh -N -L 127.0.0.1:8179:127.0.0.1:8179 user@vps.example.com
 3. 点击「生成私聊链接」，5 分钟内打开链接点击「开始」，再回控制台点「确认绑定并测试」。收到测试通知后，所有已启用站点自动开始监控。重新绑定也会把待发消息转到新私聊。
 4. 在「监控站点」中添加、编辑、暂停、启用或移除站点。保存后后台自动应用，正在进行的网络请求可能需要一段时间才结束。关掉网页和 SSH 隧道不会中断监控。
 
+## 环境变量与 Web 全量配置
+
+所有运行参数均同时支持 **环境变量** 与 **Web 控制台「系统设置」页在线热更新**。默认优先级为 `Web 配置 > 环境变量 > 默认值`；若希望严格遵循容器声明（IaC），设置 `PF_ENV_OVERRIDE=true` 即可锁定已配置的环境变量项。
+
+| 环境变量 | 默认值 | Web 对应项 | 说明 |
+| --- | --- | --- | --- |
+| `PF_ADMIN_PASSWORD` | — | 初始化登录密码 | 仅首次启动且无管理员配置时自动初始化（12–200 字符） |
+| `PF_TG_TOKEN` / `PF_TG_CHAT_ID` | — | Telegram 通知 | 仅首次启动且未绑定时自动完成绑定（支持负号群组/频道 ID） |
+| `PF_TG_BOT_NAME` | `环境变量绑定` | Telegram 机器人名 | 可选展示名称 |
+| `PF_SITES_JSON` | — | 站点与规则（导入/导出） | 仅首次启动且无 `sites.json` 时批量初始化站点 |
+| `PF_DMIT_INTERVAL` / `PF_NS_INTERVAL` / `PF_DMIT_NEWS_INTERVAL` | `120` / `60` / `300` | 站点间隔 | 首次使用内置模板时的默认轮询秒数 |
+| `PF_ENV_OVERRIDE` | `false` | 系统设置锁定状态 | 设为 `true` 时强制锁定环境变量，禁止 Web 覆写 |
+| `PF_TZ_OFFSET` | `8` | 时区偏移（UTC 小时） | `-12` 至 `14` |
+| `PF_SESSION_TTL` | `43200` | 登录会话有效期（秒） | `300` 至 `604800` |
+| `PF_PANEL_REFRESH` | `10` | 面板自动刷新间隔（秒） | `5` 至 `120`，保存后立即生效 |
+| `PF_LOG_LIMIT` | `200` | 内存日志条数上限 | `50` 至 `2000` |
+| `PF_HTTP_TIMEOUT` | `18` | HTTP 请求超时（秒） | `5` 至 `60` |
+| `PF_SEND_INTERVAL` | `1.2` | Telegram 发送间隔（秒） | `0.5` 至 `30` |
+| `PF_MAX_PENDING` | `100` | 单站点待发队列上限 | `10` 至 `500` |
+| `PF_ALLOW_PRIVATE_URLS` | `false` | 允许监控内网地址 | 设为 `true` 后允许监控局域网/本地服务 |
+| `PF_DMIT_STOCKPING_BASE` | `https://stockping.meowvps.com/v1/` | StockPing API 根地址 | 主源 API 根地址 |
+| `PF_DMIT_BACKUP_URL` | `https://stock.qixi.me/api/state` | DMIT 备用接口 | 备用源 API 地址 |
+| `PF_DMIT_NEWS_RSS` | `https://dmit.news/feed.xml` | DMIT 官方公告 RSS | 官方公告订阅地址 |
+| `PF_PPF_OFFICIAL_URL` | `https://www.ppflight.com/api/public/v1/stock` | PPF 官方库存 API | PPF 官方接口地址 |
+| `PF_NODESEEK_RSS` | `https://rss.nodeseek.com/` | NodeSeek RSS | NodeSeek 订阅地址 |
+| `PF_DATA_DIR` / `PF_HOST` / `PF_PORT` | `/data` / `0.0.0.0` / `8179` | — | 部署路径与监听地址/端口 |
+
+Telegram 绑定同时支持 **私聊链接配对** 与 **直填 Token & Chat ID** 两种方式，在控制台「Telegram 通知 → 绑定机器人」中一键切换。
+
 ## 升级与回滚
 
 **先备份数据卷，保留原项目名。** 管理员密码摘要、机器人 Token、站点、事件序号和待发队列都在 `/data`。Token 在卷内以明文保存，请限制备份访问。不要执行 `docker compose down -v`。如果升级后出现首次设置密码页面，请先检查是否挂错数据卷。

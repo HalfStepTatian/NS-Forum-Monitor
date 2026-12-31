@@ -1,6 +1,7 @@
 """Multi-site notification service. No third-party packages."""
 import datetime as dt
 import hashlib
+import ipaddress
 import re
 import sys
 import threading
@@ -17,6 +18,7 @@ PPF = "https://stockping.meowvps.com/v1/products?merchant=ppf"
 DATA = Path("/data")
 AUTH = DATA / "bot.json"
 TZ = dt.timezone(dt.timedelta(hours=8))
+MAX_PENDING = 100
 lock = threading.Lock()
 next_send = 0
 
@@ -27,7 +29,16 @@ def now():
 
 def url_ok(url):
     u = urlsplit(url)
-    return u.scheme in ("http", "https") and u.hostname and not u.username and len(url) <= 700
+    if not (u.scheme in ("http", "https") and u.hostname and not u.username and len(url) <= 700):
+        return False
+    host = u.hostname.lower().rstrip(".")
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
 
 
 def sites(config=None):
@@ -86,7 +97,10 @@ def entry(uid, title, link, body="", author=""):
 def feed(raw, url):
     if b"<!DOCTYPE" in raw.upper():
         raise c.Problem("不支持的 XML 文档声明")
-    root = ET.fromstring(raw)
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        raise c.Problem("返回内容不是有效的 RSS 或 Atom") from None
     for node in root.iter():
         node.tag = node.tag.split("}")[-1]
     rows = []
@@ -169,7 +183,7 @@ def read_site(s, raw):
             labels.classify(s, rows)
             return rows
         parser = StockPage()
-        parser.feed(raw.decode("utf-8"))
+        parser.feed(raw.decode("utf-8", errors="replace"))
         parser.close()
         if not parser.plans:
             raise c.Problem("DMIT 库存页缺少有效套餐，本轮保留原库存")
@@ -179,7 +193,7 @@ def read_site(s, raw):
     if kind == "feed":
         return feed(raw, url)
     page = Page()
-    page.feed(raw.decode(s.get("encoding", "utf-8")))
+    page.feed(raw.decode(s.get("encoding", "utf-8"), errors="replace"))
     page.close()
     if kind == "links":
         rows = []
@@ -280,6 +294,8 @@ def update(s, rows, state):
                 pending.append(message(s, plan))
             stock[pid] = available
             changed = True
+        if len(pending) > MAX_PENDING:
+            state["pending"] = pending[-MAX_PENDING:]
         return changed
     fresh = []
     known = set(state.get("seen", []))
@@ -292,6 +308,8 @@ def update(s, rows, state):
         state["pending"] = []
     else:
         state["pending"].extend(message(s,p) for p in fresh if match(s,p))
+        if len(state["pending"]) > MAX_PENDING:
+            state["pending"] = state["pending"][-MAX_PENDING:]
     size = 1 if s["type"] == "page" else 5000
     state["seen"] = (state.get("seen", []) + [p["id"] for p in fresh])[-size:]
     return bool(fresh)

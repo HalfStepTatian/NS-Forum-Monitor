@@ -9,6 +9,8 @@ services:
       - no-new-privileges:true
     ports:
       - "127.0.0.1:8179:8179"
+    pids_limit: 64
+    mem_limit: 256m
     volumes:
       - monitor-data:/data
     logging:

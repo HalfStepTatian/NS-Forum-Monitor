@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import signal
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -26,10 +27,20 @@ streams = {}
 running = {}
 pairing = {}
 send_after = 0
+_panel_cache = (None, b"")
 root = w.DATA
 ADMIN = root / "admin.json"
 CONFIG = root / "sites.json"
 BOT = root / "bot.json"
+
+
+def panel_bytes():
+    global _panel_cache
+    p = Path("panel.html")
+    mtime = p.stat().st_mtime_ns
+    if _panel_cache[0] != mtime:
+        _panel_cache = (mtime, p.read_bytes())
+    return _panel_cache[1]
 
 
 def log(s, text, kind="检查", detail=""):
@@ -59,6 +70,8 @@ def snapshot(s, rows, state, manual):
             chunks.append(heading)
         chunks[-1] += line
     state["pending"].extend(chunks)
+    if len(state["pending"]) > w.MAX_PENDING:
+        state["pending"] = state["pending"][-w.MAX_PENDING:]
     state["initial_summary"] = True
     return len(chunks)
 
@@ -104,10 +117,17 @@ def deliver(s,stop,state,path,retry,failures):
                     msg = state["pending"][0]
                     c.send(c.load(BOT), msg)
                 except Exception as exc:
-                    failures += 1
-                    retry = time.monotonic() + min(900,10*2**min(failures,7))
-                    send_after = time.monotonic() + getattr(exc,"retry",0) + 1.2
-                    log(s, f"推送失败 · {problem(exc)} · 第 {failures} 次 · {int(max(retry,send_after)-time.monotonic())+1} 秒后重试","异常",msg)
+                    if getattr(exc, "status", 0) == 400:
+                        failures = 0
+                        retry = 0
+                        state["pending"].pop(0)
+                        c.put(path, state)
+                        log(s, "已跳过不可发送消息（HTTP 400），防止阻塞队列", "异常", msg)
+                    else:
+                        failures += 1
+                        retry = time.monotonic() + min(900,10*2**min(failures,7))
+                        send_after = time.monotonic() + getattr(exc,"retry",0) + 1.2
+                        log(s, f"推送失败 · {problem(exc)} · 第 {failures} 次 · {int(max(retry,send_after)-time.monotonic())+1} 秒后重试","异常",msg)
                 else:
                     failures = 0
                     send_after = time.monotonic() + 1.2
@@ -146,87 +166,90 @@ def stock_worker(s,stop,path,state):
             latest[key]=rows
         report()
     report()
-    while not stop.is_set():
-        if not feed.busy and (ready or time.monotonic()>=deadline):
-            with guard:
-                manual=key in requests
-                requests.discard(key)
-            if manual or time.monotonic()>=poll:
-                feed.poll(manual)
-        try:
-            item=feed.queue.get(timeout=.4)
-        except sp.queue.Empty:
-            item=None
-        if stop.is_set():
-            return
-        if item:
-            kind=item[0]
-            now=w.dt.datetime.now(w.TZ).strftime('%Y-%m-%d %H:%M:%S')
-            if kind=='base':
-                state['seq']=item[1]
-                c.put(path,state)
-                feed.info['cursor']=item[1]
-                log(s,f"StockPing 从事件 #{item[1]} 开始订阅","库存")
-            elif kind=='mode':
-                feed.info['status']=item[1]
-                if item[1]=='等待心跳':
-                    ready=True
-            elif kind=='offline':
-                ready=True
-                feed.info['reconnects']+=1
-                feed.info['status']='重连中'
-                log(s,f"SSE 断线 · {item[1]} · {item[2]} 秒后重连并补漏","异常")
-                if feed.info['reconnects']==1:
-                    poll=0
-            elif kind in ('heartbeat','event'):
-                if kind=='heartbeat' or not item[2]:
-                    if feed.info['status']!='已连接':
-                        log(s,"StockPing SSE 已连接 · 自动断线续传","库存")
-                    feed.info.update(status='已连接',heartbeat=now)
-                if kind=='event':
-                    e=item[1]
-                    result=feed.apply_event(state,e,item[2])
-                    if result or ppf:
-                        c.put(path,state)
-                    if result:
-                        p,sent=result
-                        via='补漏' if item[2] else '实时'
-                        action='补货' if p['available'] else '售罄'
-                        note='已入队' if sent else (w.reason(s,p) or ('已知有货' if p['available'] else '仅更新状态'))
-                        log(s,f"{via} #{e['seq']} · {action} · {p['title']} · {note}","库存",p['event_time']+' 北京时间')
-                        publish()
-            elif kind=='failed':
-                feed.busy=False
-                poll=time.monotonic()+min(60,s['interval'])
-                if ppf:
-                    feed.backup=True
-                    feed.info['source']='StockPing SSE 备用'
-                    feed.rows={k:dict(v,stale=True) for k,v in feed.rows.items()}
-                    publish()
-                feed.info['warning']=item[1]
-                log(s,('手动查询' if item[2] else '库存校准')+'失败 · '+item[1],"异常")
-            elif kind=='catalog':
-                feed.busy=False
-                (_, (rows,source,warning),manual,revision)=item
-                poll=time.monotonic()+s['interval']
-                if ppf:
-                    poll=min(poll,sp.ppf_source.next_poll)
-                valid,changed=feed.merge(state,rows,revision)
-                count=snapshot(s,valid,state,manual)
-                if changed or count:
+    try:
+        while not stop.is_set():
+            if not feed.busy and (ready or time.monotonic()>=deadline):
+                with guard:
+                    manual=key in requests
+                    requests.discard(key)
+                if manual or time.monotonic()>=poll:
+                    feed.poll(manual)
+            try:
+                item=feed.queue.get(timeout=.4)
+            except sp.queue.Empty:
+                item=None
+            if stop.is_set():
+                return
+            if item:
+                kind=item[0]
+                now=w.dt.datetime.now(w.TZ).strftime('%Y-%m-%d %H:%M:%S')
+                if kind=='base':
+                    state['seq']=item[1]
                     c.put(path,state)
-                feed.info.update(source=source,warning=warning,checked=now)
-                live=[p for p in valid if p['available']]
-                detail='\n'.join(p['title']+' · '+p['price']+' · '+p['source']+' · '+p['checked'] for p in live)
-                if count:
-                    log(s,('手动' if manual else '首次')+f'库存汇总已入队 · {count} 条','库存',detail)
-                log(s,f"{source} · {len(rows)} 款 · 有货 {len(live)} · 关注且有货 {sum(w.match(s,p) for p in live)} · 待发 {len(state['pending'])} 条"+(' · '+warning if warning else ''),'检查',detail)
-                publish()
-            report()
-        n=len(state['pending'])
-        retry,failures=deliver(s,stop,state,path,retry,failures)
-        if len(state['pending'])!=n:
-            report()
+                    feed.info['cursor']=item[1]
+                    log(s,f"StockPing 从事件 #{item[1]} 开始订阅","库存")
+                elif kind=='mode':
+                    feed.info['status']=item[1]
+                    if item[1]=='等待心跳':
+                        ready=True
+                elif kind=='offline':
+                    ready=True
+                    feed.info['reconnects']+=1
+                    feed.info['status']='重连中'
+                    log(s,f"SSE 断线 · {item[1]} · {item[2]} 秒后重连并补漏","异常")
+                    if feed.info['reconnects']==1:
+                        poll=0
+                elif kind in ('heartbeat','event'):
+                    if kind=='heartbeat' or not item[2]:
+                        if feed.info['status']!='已连接':
+                            log(s,"StockPing SSE 已连接 · 自动断线续传","库存")
+                        feed.info.update(status='已连接',heartbeat=now)
+                    if kind=='event':
+                        e=item[1]
+                        result=feed.apply_event(state,e,item[2])
+                        if result or ppf:
+                            c.put(path,state)
+                        if result:
+                            p,sent=result
+                            via='补漏' if item[2] else '实时'
+                            action='补货' if p['available'] else '售罄'
+                            note='已入队' if sent else (w.reason(s,p) or ('已知有货' if p['available'] else '仅更新状态'))
+                            log(s,f"{via} #{e['seq']} · {action} · {p['title']} · {note}","库存",p['event_time']+' 北京时间')
+                            publish()
+                elif kind=='failed':
+                    feed.busy=False
+                    poll=time.monotonic()+min(60,s['interval'])
+                    if ppf:
+                        feed.backup=True
+                        feed.info['source']='StockPing SSE 备用'
+                        feed.rows={k:dict(v,stale=True) for k,v in feed.rows.items()}
+                        publish()
+                    feed.info['warning']=item[1]
+                    log(s,('手动查询' if item[2] else '库存校准')+'失败 · '+item[1],"异常")
+                elif kind=='catalog':
+                    feed.busy=False
+                    (_, (rows,source,warning),manual,revision)=item
+                    poll=time.monotonic()+s['interval']
+                    if ppf:
+                        poll=min(poll,sp.ppf_source.next_poll)
+                    valid,changed=feed.merge(state,rows,revision)
+                    count=snapshot(s,valid,state,manual)
+                    if changed or count:
+                        c.put(path,state)
+                    feed.info.update(source=source,warning=warning,checked=now)
+                    live=[p for p in valid if p['available']]
+                    detail='\n'.join(p['title']+' · '+p['price']+' · '+p['source']+' · '+p['checked'] for p in live)
+                    if count:
+                        log(s,('手动' if manual else '首次')+f'库存汇总已入队 · {count} 条','库存',detail)
+                    log(s,f"{source} · {len(rows)} 款 · 有货 {len(live)} · 关注且有货 {sum(w.match(s,p) for p in live)} · 待发 {len(state['pending'])} 条"+(' · '+warning if warning else ''),'检查',detail)
+                    publish()
+                report()
+            n=len(state['pending'])
+            retry,failures=deliver(s,stop,state,path,retry,failures)
+            if len(state['pending'])!=n:
+                report()
+    finally:
+        feed.close()
 
 
 
@@ -281,22 +304,27 @@ def safe_worker(site, stop):
 
 def scheduler():
     while True:
-        with guard:
-            desired = {s["id"]:s for s in w.sites(configs())} if BOT.exists() else {}
-            for key, (old, stop, thread) in list(running.items()):
-                if old != desired.get(key):
-                    stop.set()
-                if not thread.is_alive():
-                    del running[key]
-                    latest.pop(key, None)
-                    streams.pop(key,None)
-                    requests.discard(key)
-            for key, site in desired.items():
-                if key not in running:
-                    stop = threading.Event()
-                    t = threading.Thread(target=safe_worker,args=(site,stop),daemon=True)
-                    running[key] = (site,stop,t)
-                    t.start()
+        try:
+            with guard:
+                desired = {s["id"]:s for s in w.sites(configs())} if BOT.exists() else {}
+                for key, (old, stop, thread) in list(running.items()):
+                    if old != desired.get(key):
+                        stop.set()
+                    if not thread.is_alive():
+                        del running[key]
+                        latest.pop(key, None)
+                        streams.pop(key,None)
+                        requests.discard(key)
+                for key, site in desired.items():
+                    if key not in running:
+                        stop = threading.Event()
+                        t = threading.Thread(target=safe_worker,args=(site,stop),daemon=True)
+                        running[key] = (site,stop,t)
+                        t.start()
+        except Exception as exc:
+            log(dict(id="system", name="系统调度"), "调度异常 · " + problem(exc), "异常")
+            time.sleep(5)
+            continue
         time.sleep(2)
 
 
@@ -386,6 +414,11 @@ def api(action, data, sid):
                     rows.append(s)
             w.sites(rows)
             c.put(CONFIG, rows)
+            if action == "remove" or (old and s["id"] != old_id):
+                try:
+                    (root / ("state-" + old_id + ".json")).unlink(missing_ok=True)
+                except OSError:
+                    pass
             log(old if action=="remove" else s,"已移除站点" if action=="remove" else "已保存监控规则","设置")
             return {"message":"设置已保存，监控将自动更新"}
         if action == "dmit_diagnose":
@@ -480,8 +513,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
+        self.connection.settimeout(15)
         if self.path=="/":
-            self.reply(Path("panel.html").read_bytes())
+            self.reply(panel_bytes())
         else:
             self.reply({},404)
 
@@ -503,7 +537,20 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(result)
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 if __name__=="__main__":
+    server = Server(("0.0.0.0",8179),Handler)
+    def _shutdown(signum, frame):
+        with guard:
+            for _, stop, _ in running.values():
+                stop.set()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, _shutdown)
     threading.Thread(target=scheduler,daemon=True).start()
     print("探路者 · 控制台 http://127.0.0.1:8179")
-    ThreadingHTTPServer(("0.0.0.0",8179),Handler).serve_forever()
+    server.serve_forever()

@@ -2,8 +2,12 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from urllib.parse import parse_qs,urlsplit,quote
 import core as c
+
+_CLASSIFY_LOCK = threading.Lock()
+_CLASSIFY_CACHE = {}
 
 CITIES={"LAX":"美国洛杉矶","HKG":"中国香港","TYO":"日本东京"}
 NETWORKS={"PRO":"Pro 精品线路 · 大陆优化","EB":"EB 宽带优化 · 尽力路由","T1":"T1 国际线路 · Tier 1"}
@@ -173,6 +177,13 @@ def classify(s,rows):
     patterns=[s.get('allow_re',''),s.get('deny_re','')]
     if not any(patterns):
         return
+    key=(patterns[0],patterns[1],tuple(p['title'] for p in rows))
+    with _CLASSIFY_LOCK:
+        cached=_CLASSIFY_CACHE.get(key)
+    if cached is not None:
+        for p,value in zip(rows,cached):
+            p['filter_reason']=['','未命中包含正则','命中排除正则'][value]
+        return
     # Run untrusted expressions in a bounded helper, never in the monitor thread.
     program="""import sys,json,re
 patterns,names=json.load(sys.stdin)
@@ -184,7 +195,12 @@ print(json.dumps([2 if no and no.search(n) else 1 if yes and not yes.search(n) e
             capture_output=True,timeout=2,check=True)
     except (subprocess.TimeoutExpired,subprocess.CalledProcessError):
         raise c.Problem('正则执行超时或失败，请简化表达式') from None
-    for p,value in zip(rows,json.loads(r.stdout)):
+    result=json.loads(r.stdout)
+    with _CLASSIFY_LOCK:
+        if len(_CLASSIFY_CACHE)>=32:
+            _CLASSIFY_CACHE.clear()
+        _CLASSIFY_CACHE[key]=result
+    for p,value in zip(rows,result):
         p['filter_reason']=['','未命中包含正则','命中排除正则'][value]
 
 

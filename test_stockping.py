@@ -265,3 +265,19 @@ class EnhancedDMITTests(unittest.TestCase):
         self.assertFalse(checks[2]['ok'])
         self.assertFalse(checks[3]['ok'])
         self.assertIn('Cloudflare',checks[3]['detail'])
+
+    def test_feed_close_interrupts_stream_without_offline_event(self):
+        stop=threading.Event()
+        feed=sp.Feed(self.s,stop,10)
+        closed=threading.Event()
+        class FakeResp:
+            def close(self):
+                closed.set()
+            def readline(self, n):
+                feed.stop.set()
+                feed.close()
+                raise OSError('closed')
+        with patch.object(sp,'replay',return_value=[]), patch.object(sp,'connect',return_value=FakeResp()):
+            feed.listen()
+        self.assertTrue(closed.is_set())
+        self.assertFalse(any(item[0]=='offline' for item in feed.queue.queue))

@@ -247,11 +247,18 @@ def message(s, p):
         if p.get("event_time"):
             hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
         model = p["title"] if merchant=="PPF" else f"{p['title']} · PID {p['id']}"
+        price_line = f"价格  {p['price']}" + (f" · {p['qty_text']}" if p.get('qty_text') else "")
+        extra = []
+        if p.get("last_change"):
+            extra.append(f"上次变动  {p['last_change']}")
+        if p.get("cross_note"):
+            extra.append(f"交叉比对  {p['cross_note']}")
+        extra_block = ("\n" + "\n".join(extra)) if extra else ""
         return (f"🧭 探路者 · {merchant} 补货提醒\n{model}\n"
                 f"{' ｜ '.join(p['tags'])}\n"
                 f"配置  {p.get('specs','待核实')}\n流量 / 带宽  {p.get('traffic','待核实')}\n"
-                f"价格  {p['price']}\n标签依据  {p['mapping']}\n"
-                f"上游检查  {p.get('checked','时间未知')}\n发现时间  {now() if p.get('event_time') else p['date']} 北京时间\n"
+                f"{price_line}\n标签依据  {p['mapping']}\n"
+                f"上游检查  {p.get('checked','时间未知')}{extra_block}\n发现时间  {now() if p.get('event_time') else p['date']} 北京时间\n"
                 f"{hint}\n{p['link'] or '暂未核实该型号直达地址'}")
     if s["type"] == "nodeseek":
         return c.render(p, "🔔 NodeSeek · " + (p.get("category") or "新帖")[:60])

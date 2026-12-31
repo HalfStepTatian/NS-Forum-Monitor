@@ -103,6 +103,59 @@ OFFICIAL={
 }
 
 
+# 常见特价/活动系列已知型号与 PID（官网常规价格页通常不展示，用于中文线路与 PID 核对）。
+SPECIAL_OFFICIAL={
+    "HKG.AS3.EB.WEE": "209",
+    "HKG.PRO.LOKMACHAU": "187",
+    "HKG.PRO.MONGKOK": "217",
+    "HKG.PRO.TSUENWAN": "233",
+    "HKG.PRO.VICTORIA": "178",
+    "LAX.EB.CORONA": "218",
+    "LAX.EB.FONTANA": "219",
+    "LAX.EB.INTRO": "231",
+    "LAX.EB.WEE": "188",
+    "LAX.PRO.IRVINE": "181",
+    "LAX.PRO.MALIBU": "186",
+    "LAX.PRO.PALMSPRING": "182",
+    "LAX.PRO.WEE": "183",
+    "TYO.PRO.SHINAGAWA": "179",
+}
+
+
+def parse_official_pricing(raw):
+    """离线解析用户从浏览器保存的 DMIT 官网定价页 HTML，提取型号与 PID 映射。"""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+    found = {}
+    # 兼容 cart.php?a=add&pid=123 与紧邻型号文本的多种常见 HTML 结构
+    model_re = re.compile(r"\b(?:LAX|HKG|TYO)\.(?:(?:AN[45]|AS3)\.)?(?:PRO|EB|T1)\.[A-Z0-9_-]{2,20}\b", re.I)
+    for m in re.finditer(r"cart\.php\?[^\"'<>]*?\bpid=([0-9]{1,9})\b", text, re.I):
+        pid = m.group(1)
+        before = model_re.findall(text[max(0, m.start() - 600):m.start()])
+        if before:
+            found[before[-1].upper()] = pid
+        else:
+            after = model_re.findall(text[m.end():min(len(text), m.end() + 200)])
+            if after:
+                found[after[0].upper()] = pid
+    for name in model_re.findall(text):
+        found.setdefault(name.upper(), "")
+    return dict(sorted(found.items()))
+
+
+def diff_official(parsed):
+    """对比离线解析结果与内置 OFFICIAL 映射表，返回新增、PID 变更与仅存在于旧表的条目。"""
+    added, changed, removed = {}, {}, []
+    for k, v in parsed.items():
+        if k not in OFFICIAL:
+            added[k] = v
+        elif v and OFFICIAL[k] != v:
+            changed[k] = (OFFICIAL[k], v)
+    for k in OFFICIAL:
+        if k not in parsed:
+            removed.append(k)
+    return dict(added=added, changed=changed, removed=removed)
+
+
 def validate(s):
     for k,name in [('allow_re','包含'),('deny_re','排除')]:
         pattern=s.get(k,'')
@@ -144,13 +197,18 @@ def decorate(p):
     label=NETWORKS.get(net,'线路待核实')
     if loc=='LAX':
         label={'PRO':'Pro 精品线路 · CN2 GIA','EB':'EB 大陆优化 · CMIN2 尽力路由'}.get(net,label)
-    ref=OFFICIAL.get(name.upper())
+    key=name.upper()
+    ref=OFFICIAL.get(key)
+    special=False
+    if ref is None and key in SPECIAL_OFFICIAL:
+        ref=SPECIAL_OFFICIAL[key]
+        special=True
     if ref is None:
         source='按型号推断'
     elif not ref:
         source='官网同名 · PID 待核'
     elif ref==p['id']:
-        source='官网型号与 PID 一致'
+        source='特价系列 · PID 一致' if special else '官网型号与 PID 一致'
     else:
         source='PID 不同 · 待核实'
     if ref is None or (ref and ref!=p['id']):
@@ -159,7 +217,7 @@ def decorate(p):
     tags=[CITIES.get(loc,'地区待核实'),label]
     if hw:
         tags.append(hw)
-    elif p['region']=='SPECIAL':
+    elif p['region']=='SPECIAL' or special:
         tags.append('特价系列')
     p['tags']=tags
     p['mapping']=source
@@ -255,3 +313,13 @@ def read_ppf(raw,stamp):
             mapping='StockPing 第三方数据',link=link,
             body=' '.join(tags+[line,details,traffic,price]))
     return list(rows.values())
+
+
+if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='sync':
+        from pathlib import Path
+        parsed=parse_official_pricing(Path(sys.argv[2]).read_bytes())
+        diff=diff_official(parsed)
+        print(json.dumps(dict(parsed_count=len(parsed),**diff),ensure_ascii=False,indent=2))
+    else:
+        sys.exit('用法: python labels.py sync <官网定价页.html>')

@@ -47,9 +47,19 @@ def normalize(s, products):
         traffic+=f" / {spec.get('port_mbps') or '?'}Mbps"
         price=(x.get('price') or {}).get('text') or '价格待核实'
         region='SPECIAL' if len(name.split('.'))==3 else name.split('.')[0].upper()
+        checked_dt=stamp(x['last_checked'])
+        qty=x.get('stock_qty')
+        qty_text='不限库存' if x.get('unlimited') else (f'余量 {qty}' if isinstance(qty,int) and qty>=0 else '')
+        last_change=''
+        if x.get('last_change'):
+            try:
+                last_change=stamp(x['last_change']).strftime('%m-%d %H:%M')
+            except (ValueError,TypeError):
+                last_change=''
         p=dict(id=pid,title=name,price=price,available=x['in_stock'],date=w.now(),
-               checked=stamp(x['last_checked']).strftime('%m-%d %H:%M:%S'),region=region,
-               specs=specs,traffic=traffic,body=f'{region} PID {pid} {price} {traffic}',
+               checked=checked_dt.strftime('%m-%d %H:%M:%S'),observed=checked_dt.timestamp(),
+               region=region,specs=specs,traffic=traffic,qty_text=qty_text,last_change=last_change,
+               body=f'{region} PID {pid} {price} {traffic}',
                link='https://www.dmit.io/cart.php?a=add&pid='+pid)
         labels.decorate(p)
         p['mapping']='StockPing · '+p['mapping']
@@ -200,54 +210,177 @@ class PPFSource:
 
 ppf_source=PPFSource()
 
+DMIT_NEWS_RSS='https://dmit.news/feed.xml'
+DMIT_OFFICIAL_PRICING='https://www.dmit.io/pages/pricing'
 
-def catalog(s):
+
+class DMITSource:
+    """Manage StockPing primary feed, backup cross-checking and stale-backup backoff."""
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.backup_retry_after=0
+        self.backup_snapshot=[]
+
+    def _read_backup(self,s):
+        now=dt.datetime.now(w.TZ)
+        items=[]
+        for p in w.read_site(s,c.request(BACKUP)):
+            p=dict(p)
+            p['source']='DMIT 中文网'
+            p['mapping']='DMIT 中文网 · '+p['mapping']
+            try:
+                checked=dt.datetime.strptime(f"{now.year}-{p['checked']}",'%Y-%m-%d %H:%M').replace(tzinfo=w.TZ)
+                if checked>now+dt.timedelta(days=1):
+                    checked=checked.replace(year=now.year-1)
+                fresh=-120 <= (now-checked).total_seconds() <= 600
+            except ValueError:
+                fresh=False
+            if not fresh:
+                p['stale']=True
+            items.append(p)
+        return items
+
+    def catalog(self,s,allow_backoff=False):
+        primary,backup={},{}
+        warnings=[]
+        now_ts=time.time()
+        try:
+            data=json.loads(c.request(BASE+'products?merchant=dmit'))
+            items=data['products']
+            if not items or data['count']!=len(items):
+                raise c.Problem('套餐列表不完整')
+            normed=normalize(s,items)
+            stale_primary=0
+            for p in normed:
+                if not -60 <= now_ts-p['observed'] <= 90:
+                    p['stale']=True
+                    stale_primary+=1
+            if stale_primary==len(normed):
+                raise c.Problem('上游检查已过期或服务器时间异常')
+            if stale_primary:
+                warnings.append(f'StockPing 有 {stale_primary} 款检查滞后')
+            primary={p['id']:dict(p,source='StockPing') for p in normed}
+        except Exception as exc:
+            warnings.append('StockPing '+describe(exc))
+
+        backup_items=[]
+        use_cached=False
+        with self.lock:
+            if allow_backoff and primary and self.backup_snapshot and time.monotonic()<self.backup_retry_after:
+                backup_items=[dict(p) for p in self.backup_snapshot]
+                use_cached=True
+        if not use_cached:
+            try:
+                backup_items=self._read_backup(s)
+                has_fresh=any(not p.get('stale') for p in backup_items)
+                with self.lock:
+                    if not has_fresh and backup_items:
+                        self.backup_snapshot=[dict(p) for p in backup_items]
+                        self.backup_retry_after=time.monotonic()+600
+                    else:
+                        self.backup_snapshot=[]
+                        self.backup_retry_after=0
+            except Exception as exc:
+                warnings.append('DMIT 中文网 '+describe(exc))
+
+        diffs=0
+        for p in backup_items:
+            pid=p['id']
+            if pid in primary:
+                if not p.get('stale') and not primary[pid].get('stale') and p['available']!=primary[pid]['available']:
+                    primary[pid]['cross_note']=('备用源显示有货' if p['available'] else '备用源显示缺货')+'（双源差异，请以官网为准）'
+                    diffs+=1
+                continue
+            backup[pid]=p
+
+        rows=list(primary.values())+list(backup.values())
+        if not any(not p.get('stale') for p in rows):
+            raise c.Problem('；'.join(warnings) or '没有新鲜库存数据')
+
+        fresh_backup=sum(not p.get('stale') for p in backup.values())
+        stale_backup=sum(bool(p.get('stale')) for p in backup.values())
+        if primary:
+            source='StockPing'
+            if fresh_backup:
+                source+=f' + 中文网补充 {fresh_backup} 款'
+            elif stale_backup:
+                warnings.append(f'备用源滞后（{stale_backup} 款特价仅参考）')
+        else:
+            source='DMIT 中文网备用'
+            if stale_backup:
+                warnings.append(f'{stale_backup} 款备用数据过期，暂停变更判断')
+        if diffs:
+            warnings.append(f'{diffs} 款与备用源存在库存差异')
+        return rows,source,'；'.join(warnings)
+
+
+dmit_source=DMITSource()
+
+
+def dmit_diagnose():
+    """只读检测当前 VPS 到各 DMIT 数据源及官网的连通与拦截状态（不绕过反爬）。"""
+    checks=[]
+    # 1. StockPing DMIT
+    t0=time.monotonic()
+    try:
+        data=json.loads(c.request(BASE+'products?merchant=dmit',timeout=8))
+        items=data.get('products') or []
+        now_ts=time.time()
+        fresh=sum(-60<=now_ts-stamp(x['last_checked']).timestamp()<=90 for x in items if x.get('last_checked'))
+        in_stock=sum(bool(x.get('in_stock')) for x in items)
+        checks.append(dict(name='StockPing（主源）',ok=fresh>0,ms=int((time.monotonic()-t0)*1000),
+                           detail=f'共 {len(items)} 款 · 新鲜 {fresh} 款 · 有货 {in_stock} 款'))
+    except Exception as exc:
+        checks.append(dict(name='StockPing（主源）',ok=False,ms=int((time.monotonic()-t0)*1000),detail=describe(exc)))
+
+    # 2. DMIT Official News RSS
+    t0=time.monotonic()
+    try:
+        rows=w.feed(c.request(DMIT_NEWS_RSS,timeout=8),DMIT_NEWS_RSS)
+        latest_title=rows[-1]['title'][:60] if rows else '无条目'
+        checks.append(dict(name='DMIT 官方公告 RSS',ok=bool(rows),ms=int((time.monotonic()-t0)*1000),
+                           detail=f'读取 {len(rows)} 条 · 最新：{latest_title}'))
+    except Exception as exc:
+        checks.append(dict(name='DMIT 官方公告 RSS',ok=False,ms=int((time.monotonic()-t0)*1000),detail=describe(exc)))
+
+    # 3. DMIT 中文网备用源
+    t0=time.monotonic()
+    try:
+        s=dict(id='diag',type='dmit',url=BACKUP,mode='all',include=[],exclude=[])
+        rows=dmit_source._read_backup(s)
+        fresh=sum(not p.get('stale') for p in rows)
+        note=f'共 {len(rows)} 款 · 新鲜 {fresh} 款' + ('（当前停更/滞后）' if rows and not fresh else '')
+        checks.append(dict(name='DMIT 中文网（备用源）',ok=fresh>0,ms=int((time.monotonic()-t0)*1000),detail=note))
+    except Exception as exc:
+        checks.append(dict(name='DMIT 中文网（备用源）',ok=False,ms=int((time.monotonic()-t0)*1000),detail=describe(exc)))
+
+    # 4. DMIT 官网定价页只读直连检测
+    t0=time.monotonic()
+    req=urllib.request.Request(DMIT_OFFICIAL_PRICING,headers={'User-Agent':'Pathfinder/3.0'})
+    try:
+        with urllib.request.urlopen(req,timeout=8) as resp:
+            raw=resp.read(262144)
+            parsed=labels.parse_official_pricing(raw)
+            checks.append(dict(name='DMIT 官网直连检测',ok=True,ms=int((time.monotonic()-t0)*1000),
+                               detail=f'HTTP {resp.status} 可访问 · 识别型号 {len(parsed)} 款'))
+    except urllib.error.HTTPError as exc:
+        cf=exc.headers.get('Server','').lower()=='cloudflare' or bool(exc.headers.get('CF-RAY'))
+        mit=exc.headers.get('cf-mitigated','')
+        reason=f'HTTP {exc.code}'+(' · Cloudflare 反爬拦截' if cf else '')+(f' ({mit})' if mit else '')
+        checks.append(dict(name='DMIT 官网直连检测',ok=False,ms=int((time.monotonic()-t0)*1000),
+                           detail=reason+' · 当前自动使用 StockPing + 官方公告 RSS'))
+    except Exception as exc:
+        checks.append(dict(name='DMIT 官网直连检测',ok=False,ms=int((time.monotonic()-t0)*1000),detail=describe(exc)))
+    return checks
+
+
+def catalog(s,allow_backoff=False):
     """Keep backup-only PIDs, never use an old backup reading to overturn fresh data."""
     if s['type']=='ppf':
         return ppf_source.catalog(s)
-    primary,backup={},{}
-    warnings=[]
-    m=s['type']
-    try:
-        data=json.loads(c.request(BASE+'products?merchant='+m))
-        items=data['products']
-        if not items or data['count']!=len(items):
-            raise c.Problem('套餐列表不完整')
-        if any(not -60 <= time.time()-stamp(x['last_checked']).timestamp() <= 90 for x in items):
-            raise c.Problem('上游检查已过期或服务器时间异常')
-        primary={p['id']:dict(p,source='StockPing') for p in normalize(s,items)}
-    except Exception as exc:
-        warnings.append('StockPing '+describe(exc))
-    if m=='dmit':
-        try:
-            now=dt.datetime.now(w.TZ)
-            for p in w.read_site(s,c.request(BACKUP)):
-                if p['id'] in primary:
-                    continue
-                p['source']='DMIT 中文网'
-                p['mapping']='DMIT 中文网 · '+p['mapping']
-                try:
-                    checked=dt.datetime.strptime(f"{now.year}-{p['checked']}",'%Y-%m-%d %H:%M').replace(tzinfo=w.TZ)
-                    if checked>now+dt.timedelta(days=1):
-                        checked=checked.replace(year=now.year-1)
-                    fresh=-120 <= (now-checked).total_seconds() <= 600
-                except ValueError:
-                    fresh=False
-                if not fresh:
-                    p['stale']=True
-                backup[p['id']]=p
-        except Exception as exc:
-            warnings.append('DMIT 中文网 '+describe(exc))
-    rows=list(primary.values())+list(backup.values())
-    if not any(not p.get('stale') for p in rows):
-        raise c.Problem('；'.join(warnings) or '没有新鲜库存数据')
-    source='StockPing' if primary else 'DMIT 中文网备用'
-    if backup and primary:
-        source+=f" + 中文网补充 {len(backup)} 款"
-    stale=sum(bool(p.get('stale')) for p in rows)
-    if stale:
-        warnings.append(f'{stale} 款备用数据过期，暂停变更判断')
-    return rows,source,'；'.join(warnings)
+    if s['type']=='dmit':
+        return dmit_source.catalog(s,allow_backoff=allow_backoff)
+    raise c.Problem('不支持的库存站点类型')
 
 
 def describe(exc):
@@ -397,7 +530,7 @@ class Feed:
         revision=self.revision
         def read():
             try:
-                self.emit('catalog',catalog(self.site),manual,revision)
+                self.emit('catalog',catalog(self.site,allow_backoff=not manual),manual,revision)
             except Exception as exc:
                 self.emit('failed',describe(exc),manual)
         threading.Thread(target=read,daemon=True).start()

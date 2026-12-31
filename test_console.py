@@ -99,8 +99,38 @@ class ConsoleTests(unittest.TestCase):
                 call("logout")
                 call("login",400,password="temporary-test-only")
                 call("login",password="new-password-test")
+                # Orphan state cleanup on URL change and remove
+                board=dict(rows[2], enabled=False)
+                call("save", site=board)
+                saved_board=next(x for x in call("status")["sites"] if x["name"]==board["name"])
+                old_state=root/("state-"+saved_board["id"]+".json")
+                old_state.write_text("{}", encoding="utf-8")
+                call("save", id=saved_board["id"], site=dict(saved_board, url="https://example.org/forum-new"))
+                self.assertFalse(old_state.exists())
+                new_board=next(x for x in call("status")["sites"] if x["name"]==board["name"])
+                new_state=root/("state-"+new_board["id"]+".json")
+                new_state.write_text("{}", encoding="utf-8")
+                call("remove", id=new_board["id"])
+                self.assertFalse(new_state.exists())
                 headers["Origin"]="https://example.org"
                 call("status",403)
+
+    def test_deliver_skips_http_400_without_blocking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            bot=root/"bot.json"
+            state_path=root/"state-t.json"
+            bot.write_text(json.dumps({"token":"dummy","chat_id":1}), encoding="utf-8")
+            state={"pending":["bad-msg","good-msg"]}
+            site=dict(id="t", name="Test")
+            with patch.multiple(app, BOT=bot, send_after=0, events=app.collections.deque(maxlen=200)):
+                with patch.object(app.c, "send", side_effect=[app.c.Problem("HTTP 400", status=400), None]):
+                    retry,failures=app.deliver(site, threading.Event(), state, state_path, 0, 0)
+                    self.assertEqual((retry, failures), (0, 0))
+                    self.assertEqual(state["pending"], ["good-msg"])
+                    app.send_after=0
+                    retry,failures=app.deliver(site, threading.Event(), state, state_path, retry, failures)
+                    self.assertEqual(state["pending"], [])
 
 
 if __name__=="__main__":

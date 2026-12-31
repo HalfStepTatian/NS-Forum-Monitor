@@ -480,6 +480,18 @@ class Feed:
         self.revision=0
         self.last_check=0
         self.backup=False
+        self._resp=None
+        self._resp_lock=threading.Lock()
+
+    def close(self):
+        with self._resp_lock:
+            resp=self._resp
+            self._resp=None
+        if resp is not None:
+            try:
+                resp.close()
+            except Exception:
+                pass
 
     def emit(self,*args):
         while not self.stop.is_set():
@@ -506,9 +518,12 @@ class Feed:
                     self.cursor=event['seq']
                 if self.stop.is_set():
                     return
-                with connect(m,self.cursor) as response:
+                resp=connect(m,self.cursor)
+                with self._resp_lock:
+                    self._resp=resp
+                try:
                     self.emit('mode','等待心跳')
-                    for event in frames(response):
+                    for event in frames(resp):
                         if self.stop.is_set():
                             return
                         if event is None:
@@ -516,7 +531,17 @@ class Feed:
                         elif event['seq']>self.cursor:
                             self.emit('event',event,False)
                             self.cursor=event['seq']
+                finally:
+                    with self._resp_lock:
+                        if self._resp is resp:
+                            self._resp=None
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
             except Exception as exc:
+                if self.stop.is_set():
+                    return
                 errors=1 if time.monotonic()-started>60 else errors+1
                 delay=min(60,2**min(errors,6))+random.random()
                 if isinstance(exc,urllib.error.HTTPError) and exc.code==429:

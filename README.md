@@ -14,7 +14,7 @@
 
 ## 用 Docker 镜像部署
 
-公开镜像为 `ghcr.io/halfsteptatian/pathfinder:latest`，可匿名拉取。当前支持 **Linux x86-64（amd64）**。镜像内置默认站点，首次安装无需下载源码或准备配置目录。以下两种方式任选一种，避免重复通知。
+公开镜像为 `ghcr.io/halfsteptatian/pathfinder:latest`，可匿名拉取。当前支持 **Linux x86-64（amd64）与 ARM64（arm64）**，内置容器健康检查（`HEALTHCHECK`）及进程/内存资源上限。镜像内置默认站点，首次安装无需下载源码或准备配置目录。以下两种方式任选一种，避免重复通知。
 
 ### 方式一 · Docker Compose（推荐）
 

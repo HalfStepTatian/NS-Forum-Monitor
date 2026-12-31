@@ -278,7 +278,7 @@ function renderPosts(){
  const current=ns.find(s=>s.id===source.value);
  $('summary').textContent=current?current.name+'  ·  '+modes[modeOf(current)]+'  ·  每 '+current.interval+' 秒检查一次'+(current.enabled===false?'  ·  已暂停':''):'在监控站点中添加 NodeSeek 查看帖子';
  metric('matches',posts.filter(p=>!p.reason).length,posts.length);
- let list=$('posts'),items=[];
+ let list=$('posts'),pos=list.scrollTop,items=[];
  for(const p of posts){
   if(filter==='yes'&&p.reason||filter==='no'&&!p.reason)continue;
   let a=node('a','','post'),meta=node('div','','row'),by=node('div');
@@ -288,7 +288,8 @@ function renderPosts(){
   a.append(node('strong',p.title),meta);items.push(a);
  }
  list.replaceChildren(...items);
- if(!items.length)list.append(node('p',posts.length?'本次读取中没有符合该筛选条件的帖子。':!state.bot?'绑定 Telegram 后开始读取帖子。':!current||current.enabled===false?'请启用 NodeSeek 监控。':'等待读取帖子，请查看运行日志。','hint'))
+ if(!items.length)list.append(node('p',posts.length?'本次读取中没有符合该筛选条件的帖子。':!state.bot?'绑定 Telegram 后开始读取帖子。':!current||current.enabled===false?'请启用 NodeSeek 监控。':'等待读取帖子，请查看运行日志。','hint'));
+ list.scrollTop=pos
 }
 $('filter').onchange=$('source').onchange=renderPosts;
 el.mode.onchange=fields;
@@ -405,8 +406,10 @@ function renderStock(){
   spec.append(node('small',p.traffic));price.append(node('small',(p.checked||'时间未知')+(p.last_change?' · 变动 '+p.last_change:'')));
   line.append(meta,spec,price,node('span',p.stale?'待核实':p.available?'有货':'缺货','tag'+(p.available&&!p.stale?'':' off')));return line
  });
- $('stockList').replaceChildren(...items);
- if(!items.length)$('stockList').append(node('p',rows.length?'没有符合当前筛选的套餐':'暂无库存数据，请检查监控状态与运行日志。','hint'));
+ const stockBox=$('stockList'),stockPos=stockBox.scrollTop;
+ stockBox.replaceChildren(...items);
+ if(!items.length)stockBox.append(node('p',rows.length?'没有符合当前筛选的套餐':'暂无库存数据，请检查监控状态与运行日志。','hint'));
+ stockBox.scrollTop=stockPos;
  $('filterCount').textContent='筛选结果 '+list.length+' / '+rows.length+' 个 · '+(s&&modeOf(s)==='custom'?'自定义提醒':'全部提醒');
  $('more').textContent='查看套餐列表（'+list.length+'） →';
 }
@@ -457,7 +460,7 @@ row.append(left,right);$('cards').append(row)}
 if(!pausedLogs)renderLogs()}
 async function save(s,id){let out=await api('save',{id,site:s});modal.close();notify(out.message);await refresh()}
 on('login',async()=>{if(state.setup&&$('pwd').value!==$('repeat').value)throw Error('两次密码不一致');await api('login',{first:!!state.setup,password:$('pwd').value});$('login').reset();await refresh()});
-on('exit',async()=>{await api('logout');location.reload()});on('close',()=>modal.close());on('add',()=>edit({}));el.type.onchange=()=>{if(el.type.value==='ppf'&&!editing)el.interval.value=60;fields()};
+on('exit',async()=>{await api('logout');location.reload()});on('close',()=>modal.close());on('add',()=>edit({}));el.type.onchange=fields;
 on('editor',()=>save(site(),editing));on('preview',async()=>{if(form.reportValidity()){notify('正在检查…');const draft=site(),out=await api('preview',{site:draft});if(modal.open&&!form.hidden&&JSON.stringify(draft)===JSON.stringify(site()))notify(out.message)}});
 on('change',()=>openForm('pass','修改管理密码'));on('pass',async()=>{await api('password',{old:$('old').value,password:$('fresh').value});modal.close();notify('密码已更新')});
 on('test',async()=>notify((await api('test')).message));on('pair',()=>openForm('binding','绑定 Telegram'));

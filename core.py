@@ -4,8 +4,10 @@
 import datetime as dt
 import email.utils
 import getpass
+import gzip
 import html
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -23,13 +25,14 @@ import xml.etree.ElementTree as ET
 
 RSS = "https://rss.nodeseek.com/"
 class Problem(Exception):
-    def __init__(self, msg, retry=0):
+    def __init__(self, msg, retry=0, status=0):
         super().__init__(msg)
         self.retry = retry
+        self.status = status
 
 
 def request(url, data=None, *, timeout=18):
-    req = urllib.request.Request(url, headers={"User-Agent": "NSWatch/1.0 RSS reader"})
+    req = urllib.request.Request(url, headers={"User-Agent": "NSWatch/1.0 RSS reader", "Accept-Encoding": "gzip"})
     if data is not None:
         req.add_header("Content-Type", "application/json")
         req.data = json.dumps(data).encode()
@@ -38,6 +41,14 @@ def request(url, data=None, *, timeout=18):
             raw = res.read(2097153)
             if len(raw) > 2097152:
                 raise Problem("响应过大")
+            if res.headers.get("Content-Encoding", "").lower() == "gzip":
+                try:
+                    with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
+                        raw = gz.read(2097153)
+                except (OSError, EOFError):
+                    raise Problem("响应解压失败") from None
+                if len(raw) > 2097152:
+                    raise Problem("响应过大")
             return raw
     except urllib.error.HTTPError as exc:
         retry = exc.headers.get("Retry-After", "")
@@ -50,7 +61,7 @@ def request(url, data=None, *, timeout=18):
         hint = {401: "检查 Token", 403: "检查访问权限或机器人是否被屏蔽",
                 409: "检查是否有 webhook 或另一个程序在接收消息",
                 429: "请求过多"}.get(exc.code, "检查网络与服务状态")
-        raise Problem(f"HTTP {exc.code}，{hint}", wait) from None
+        raise Problem(f"HTTP {exc.code}，{hint}", wait, status=exc.code) from None
     except (OSError, ValueError, http.client.HTTPException) as exc:
         raise Problem("网络请求失败 " + type(exc).__name__) from None
 
@@ -69,8 +80,16 @@ def tg(token, method, **data):
 
 def send(auth, message):
     options = {}
+    truncated = False
+    if len(message.encode("utf-16-le")) // 2 > 4096:
+        suffix = "\n…（消息过长已截断）"
+        limit = 4000
+        while len(message.encode("utf-16-le")) // 2 > limit:
+            message = message[: max(1, int(len(message) * limit / (len(message.encode("utf-16-le")) // 2)) - 1)]
+        message += suffix
+        truncated = True
     lines = message.splitlines()
-    if (len(lines)>=3 and lines[0]=="🧭 探路者 · PPF 补货提醒" and
+    if (not truncated and len(lines)>=3 and lines[0]=="🧭 探路者 · PPF 补货提醒" and
             re.fullmatch(r"https://www[.]ppflight[.]com/buy[?]locale=zh_CN#:~:text=[a-zA-Z0-9%_-]+",lines[-1])):
         # Telegram offsets count UTF-16 code units, including the compass emoji.
         options["entities"]=[dict(type="text_link",url=lines[-1],

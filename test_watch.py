@@ -131,6 +131,74 @@ class Tests(unittest.TestCase):
         self.assertEqual(diff['added'],{'LAX.AN5.PRO.ULTRA':'999'})
         self.assertEqual(diff['changed'],{})
 
+    def test_url_ok_ssrf_guard(self):
+        for bad in [
+            'http://127.0.0.1/',
+            'http://127.0.0.1:8179/',
+            'http://169.254.169.254/latest/meta-data/',
+            'http://10.0.0.1/rss.xml',
+            'http://192.168.1.1/',
+            'http://localhost:8179/',
+            'http://service.internal/feed',
+            'http://[::1]/',
+        ]:
+            self.assertFalse(w.url_ok(bad), bad)
+        for good in ['https://dmit.news/feed.xml', 'https://example.org/rss.xml']:
+            self.assertTrue(w.url_ok(good), good)
+
+    def test_feed_bad_xml_and_encoding_replace(self):
+        with self.assertRaises(w.c.Problem):
+            w.feed(b'<html>502 Bad Gateway', 'https://example.org/rss.xml')
+        rows=w.read_site(self.links, b'<a href="/threads/1">bad\xffbyte</a>')
+        self.assertEqual(len(rows), 1)
+        self.assertIn('bad', rows[0]['title'])
+
+    def test_classify_cache_avoids_respawn(self):
+        w.labels._CLASSIFY_CACHE.clear()
+        s=dict(mode='custom', allow_re='LAX', deny_re='')
+        rows1=[dict(title='LAX.Pro'), dict(title='HKG.Pro')]
+        rows2=[dict(title='LAX.Pro'), dict(title='HKG.Pro')]
+        with patch.object(w.labels.subprocess, 'run', wraps=w.labels.subprocess.run) as run:
+            w.labels.classify(s, rows1)
+            w.labels.classify(s, rows2)
+            self.assertEqual(run.call_count, 1)
+        self.assertEqual(rows1[0]['filter_reason'], '')
+        self.assertEqual(rows2[1]['filter_reason'], '未命中包含正则')
+
+    def test_pending_cap(self):
+        state={'seen': ['0'], 'pending': [f'old-{i}' for i in range(w.MAX_PENDING)]}
+        rows=[dict(id=str(i), title=f'post-{i}', link=f'https://example.org/{i}', body='VPS', author='a', date='now')
+              for i in range(1, 6)]
+        w.update(dict(self.feed, mode='all'), rows, state)
+        self.assertEqual(len(state['pending']), w.MAX_PENDING)
+        self.assertIn('post-5', state['pending'][-1])
+
+    def test_gzip_request_and_bom_limit(self):
+        import gzip, io
+        class FakeResp(io.BytesIO):
+            def __init__(self, payload, enc='gzip'):
+                super().__init__(payload)
+                self.headers={'Content-Encoding': enc}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.close()
+        body=b'<rss>ok</rss>'
+        with patch.object(w.c.urllib.request, 'urlopen', return_value=FakeResp(gzip.compress(body))) as u:
+            self.assertEqual(w.c.request('https://example.org/r'), body)
+            self.assertEqual(u.call_args.args[0].get_header('Accept-encoding'), 'gzip')
+        bomb=gzip.compress(b'A' * 2097200)
+        with patch.object(w.c.urllib.request, 'urlopen', return_value=FakeResp(bomb)):
+            with self.assertRaises(w.c.Problem):
+                w.c.request('https://example.org/r')
+
+    def test_send_truncates_oversized_message(self):
+        with patch.object(w.c, 'tg') as send:
+            w.c.send(dict(token='dummy', chat_id=1), '🧭' * 3000)
+            sent_text=send.call_args.kwargs['text']
+            self.assertLessEqual(len(sent_text.encode('utf-16-le')) // 2, 4096)
+            self.assertIn('已截断', sent_text)
+
     def test_ppf(self):
         s=next(i for i in w.sites() if i['type']=='ppf')
         self.assertEqual(s['interval'],15)

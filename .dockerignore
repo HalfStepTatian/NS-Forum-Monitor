@@ -1,5 +1,6 @@
 *
 !watch.py
+!settings.py
 !labels.py
 !core.py
 !Dockerfile

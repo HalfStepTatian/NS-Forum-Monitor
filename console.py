@@ -3,6 +3,8 @@ import collections
 import hashlib
 import hmac
 import json
+import os
+import re
 import secrets
 import signal
 import threading
@@ -13,6 +15,7 @@ from pathlib import Path
 import watch as w
 import stockping as sp
 import core as c
+import settings
 
 guard = threading.RLock()
 outbox = threading.Lock()
@@ -27,11 +30,67 @@ streams = {}
 running = {}
 pairing = {}
 send_after = 0
+SESSION_TTL = 43200
+SEND_INTERVAL = 1.2
+PANEL_REFRESH = 10
+PORT = settings.server_port()
 _panel_cache = (None, b"")
 root = w.DATA
 ADMIN = root / "admin.json"
 CONFIG = root / "sites.json"
 BOT = root / "bot.json"
+
+
+def apply_runtime():
+    global SESSION_TTL, SEND_INTERVAL, PANEL_REFRESH, events
+    vals, meta = settings.resolve(root)
+    with guard:
+        w.TZ = w.dt.timezone(w.dt.timedelta(hours=vals["tz_offset"]))
+        w.MAX_PENDING = vals["max_pending"]
+        w.ALLOW_PRIVATE_URLS = vals["allow_private_urls"]
+        c.DEFAULT_TIMEOUT = vals["http_timeout"]
+        c.SEND_INTERVAL = vals["send_interval"]
+        c.RSS = vals["nodeseek_rss"]
+        sp.BASE = vals["dmit_stockping_base"]
+        sp.BACKUP = vals["dmit_backup_url"]
+        sp.DMIT_NEWS_RSS = vals["dmit_news_rss"]
+        sp.PPF_URL = vals["ppf_official_url"]
+        w.DMIT_BACKUP_URL = vals["dmit_backup_url"]
+        w.PPF = vals["dmit_stockping_base"] + "products?merchant=ppf"
+        SESSION_TTL = vals["session_ttl"]
+        SEND_INTERVAL = vals["send_interval"]
+        PANEL_REFRESH = vals["panel_refresh"]
+        if events.maxlen != vals["log_limit"]:
+            events = collections.deque(events, maxlen=vals["log_limit"])
+    return vals, meta
+
+
+def bootstrap():
+    root.mkdir(parents=True, exist_ok=True)
+    apply_runtime()
+    env_pwd = os.environ.get("PF_ADMIN_PASSWORD", "")
+    if env_pwd and not ADMIN.exists():
+        store_password(env_pwd)
+    env_token = os.environ.get("PF_TG_TOKEN", "").strip()
+    env_chat = os.environ.get("PF_TG_CHAT_ID", "").strip()
+    if env_token and env_chat and not BOT.exists():
+        if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{20,}", env_token):
+            raise c.Problem("PF_TG_TOKEN 格式有误")
+        if not re.fullmatch(r"-?[0-9]+", env_chat):
+            raise c.Problem("PF_TG_CHAT_ID 应为整数（群组或频道可带负号）")
+        name = os.environ.get("PF_TG_BOT_NAME", "").strip() or "环境变量绑定"
+        if name != "环境变量绑定" and not name.startswith("@"):
+            name = "@" + name
+        c.put(BOT, {"token": env_token, "chat_id": int(env_chat), "name": name, "from_env": True})
+    env_sites = os.environ.get("PF_SITES_JSON", "").strip()
+    if env_sites and not CONFIG.exists():
+        rows = json.loads(env_sites)
+        if not isinstance(rows, list):
+            raise c.Problem("PF_SITES_JSON 应为 JSON 数组")
+        for s in rows:
+            checked(s)
+        w.sites(rows)
+        c.put(CONFIG, rows)
 
 
 def panel_bytes():
@@ -77,10 +136,19 @@ def snapshot(s, rows, state, manual):
 
 
 def configs():
-    rows=c.load(CONFIG if CONFIG.exists() else Path("config/sites.json"))
+    from_file = CONFIG.exists()
+    rows=c.load(CONFIG if from_file else Path("config/sites.json"))
+    interval_envs = {"dmit": "PF_DMIT_INTERVAL", "ns": "PF_NS_INTERVAL", "dmit-news": "PF_DMIT_NEWS_INTERVAL"}
     for s in rows:
         if s.get('type')=='ppf':
             s['interval']=15
+        elif not from_file and s.get('id') in interval_envs:
+            raw = os.environ.get(interval_envs[s['id']], '').strip()
+            if raw.isdigit():
+                lo = 60 if s.get('type') == 'dmit' else 30
+                val = int(raw)
+                if lo <= val <= 86400:
+                    s['interval'] = val
     return rows
 
 
@@ -126,11 +194,11 @@ def deliver(s,stop,state,path,retry,failures):
                     else:
                         failures += 1
                         retry = time.monotonic() + min(900,10*2**min(failures,7))
-                        send_after = time.monotonic() + getattr(exc,"retry",0) + 1.2
+                        send_after = time.monotonic() + getattr(exc,"retry",0) + SEND_INTERVAL
                         log(s, f"推送失败 · {problem(exc)} · 第 {failures} 次 · {int(max(retry,send_after)-time.monotonic())+1} 秒后重试","异常",msg)
                 else:
                     failures = 0
-                    send_after = time.monotonic() + 1.2
+                    send_after = time.monotonic() + SEND_INTERVAL
                     state["pending"].pop(0)
                     c.put(path, state)
                     log(s, f"Telegram 已发送 · 剩余 {len(state['pending'])} 条","发送",msg)
@@ -362,7 +430,16 @@ def api(action, data, sid):
             if sid not in sessions:
                 return {"setup":not ADMIN.exists()}
             bot = c.load(BOT) if BOT.exists() else {}
-            return dict(sites=configs(), bot=bot.get("name","已绑定" if bot else ""),
+            vals, meta = settings.resolve(root)
+            bot_info = {
+                "bound": bool(bot),
+                "name": bot.get("name", "已绑定" if bot else ""),
+                "chat_id": str(bot.get("chat_id", "")) if bot else "",
+                "from_env": bool(bot.get("from_env")) if bot else False,
+            }
+            return dict(sites=configs(), bot=bot_info["name"], bot_info=bot_info,
+                        settings=vals, settings_meta=meta, env_override=settings.env_override(),
+                        env_snippet=settings.compose_env_snippet(vals),
                         streams=streams.copy(), latest=latest.copy(), stats=stats.copy(), events=list(events), active=list(running))
         if action == "login":
             if ADMIN.exists():
@@ -393,6 +470,37 @@ def api(action, data, sid):
             check(data["old"])
             store_password(data["password"])
             return new_session()
+        if action == "settings_save":
+            vals, meta = settings.save_web(root, data.get("settings") or {})
+            apply_runtime()
+            log(dict(id="system", name="系统设置"), "已保存系统配置并热生效", "设置")
+            return {"message": "系统设置已保存并立即生效", "settings": vals, "settings_meta": meta}
+        if action == "settings_reset":
+            vals, meta = settings.reset_web(root)
+            apply_runtime()
+            log(dict(id="system", name="系统设置"), "已恢复为环境变量 / 默认配置", "设置")
+            return {"message": "已恢复为环境变量 / 默认值", "settings": vals, "settings_meta": meta}
+        if action == "sites_import":
+            rows = data.get("sites")
+            if not isinstance(rows, list) or not rows:
+                raise c.Problem("请提供有效的站点 JSON 数组")
+            cleaned = []
+            for item in rows:
+                s = dict(item)
+                if not s.get("id"):
+                    s["id"] = secrets.token_hex(8)
+                cleaned.append(checked(s))
+            w.sites(cleaned)
+            old_ids = {x["id"] for x in configs()}
+            new_ids = {x["id"] for x in cleaned}
+            c.put(CONFIG, cleaned)
+            for oid in old_ids - new_ids:
+                try:
+                    (root / ("state-" + oid + ".json")).unlink(missing_ok=True)
+                except OSError:
+                    pass
+            log(dict(id="system", name="站点配置"), f"已导入 {len(cleaned)} 个站点配置", "设置")
+            return {"message": f"已导入 {len(cleaned)} 个站点，监控将自动更新"}
         if action in ("save","remove"):
             rows = configs()
             old_id = data.get("id")
@@ -458,6 +566,22 @@ def api(action, data, sid):
         with guard:
             pairing.update(sid=sid,token=token,name=name,code=code,until=time.time()+300)
         return {"link":f"https://t.me/{name}?start={code}"}
+    if action == "pair_direct":
+        token = str(data.get("token") or "").strip()
+        raw_chat = str(data.get("chat_id") or "").strip()
+        if not re.fullmatch(r"-?[0-9]+", raw_chat):
+            raise c.Problem("Chat ID 应为整数（群组或频道可带负号）")
+        chat_id = int(raw_chat)
+        name = c.tg(token, "getMe")["username"]
+        auth = dict(token=token, chat_id=chat_id, name="@" + name, from_env=False)
+        c.send(auth, "✅ 探路者 · Telegram 绑定成功（直填模式）")
+        with guard:
+            if sid not in sessions:
+                raise c.Problem("登录已过期，请刷新页面")
+            c.put(BOT, auth)
+            pairing.clear()
+        log(dict(id="telegram", name="Telegram"), "已通过 Token 与 Chat ID 完成绑定", "设置")
+        return {"message": "绑定成功，已发送测试通知"}
     if action == "confirm":
         for update in reversed(c.tg(pair["token"],"getUpdates",timeout=0,limit=100)):
             msg = update.get("message",{})
@@ -486,7 +610,7 @@ def api(action, data, sid):
 
 def new_session():
     key = secrets.token_urlsafe(32)
-    sessions[key] = time.time()+43200
+    sessions[key] = time.time()+SESSION_TTL
     return {"cookie":key}
 
 
@@ -502,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             if "cookie" in obj:
                 key = obj.pop("cookie")
-                self.send_header("Set-Cookie", f"ns={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age={43200 if key else 0}")
+                self.send_header("Set-Cookie", f"ns={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_TTL if key else 0}")
             raw = json.dumps(obj,ensure_ascii=False).encode()
             self.send_header("Content-Type","application/json; charset=utf-8")
         self.send_header("Cache-Control","no-store")
@@ -527,9 +651,11 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(15)
             payload = self.rfile.read(size)
             host = self.headers.get("Host","")
-            if (host not in ("127.0.0.1:8179","localhost:8179","[::1]:8179")
+            allowed_hosts = ("127.0.0.1:8179","localhost:8179","[::1]:8179",
+                             f"127.0.0.1:{PORT}",f"localhost:{PORT}",f"[::1]:{PORT}")
+            if (host not in allowed_hosts
                 or self.headers.get("Origin")!="http://"+host or self.headers.get("X-Panel")!="1"):
-                return self.reply({"error":"请通过本机 127.0.0.1:8179 或 SSH 隧道访问"},403)
+                return self.reply({"error":f"请通过本机 127.0.0.1:{PORT} 或 SSH 隧道访问"},403)
             jar=SimpleCookie(self.headers.get("Cookie",""))
             result=api(self.path.lstrip("/"), json.loads(payload), jar["ns"].value if "ns" in jar else "")
         except Exception as exc:
@@ -543,7 +669,9 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__=="__main__":
-    server = Server(("0.0.0.0",8179),Handler)
+    bootstrap()
+    bind_host = settings.server_host()
+    server = Server((bind_host, PORT), Handler)
     def _shutdown(signum, frame):
         with guard:
             for _, stop, _ in running.values():
@@ -552,5 +680,5 @@ if __name__=="__main__":
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, _shutdown)
     threading.Thread(target=scheduler,daemon=True).start()
-    print("探路者 · 控制台 http://127.0.0.1:8179")
+    print(f"探路者 · 控制台 http://127.0.0.1:{PORT}")
     server.serve_forever()

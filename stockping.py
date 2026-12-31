@@ -178,7 +178,7 @@ class PPFSource:
             if now>=self.next_meta:
                 self.next_meta=now+60
                 try:
-                    products=json.loads(c.request(w.PPF,timeout=5))
+                    products=json.loads(c.request(BASE+'products?merchant=ppf',timeout=5))
                     items=products['products']
                     if not items or len(items)!=products['count']:
                         raise c.Problem('配置清单不完整')

@@ -2,294 +2,648 @@
 <title>探路者 · Pathfinder</title>
 <style>
 *{box-sizing:border-box}
-:root{--bg:#f4f6fb;--sheet:#fff;--ink:#18203a;--muted:#6b7690;--line:#e6eaf3;--light:#f7f8fc;--purple:#594be5;--tint:#efedff;--good:#077c59;--mint:#e3f8ef;--red:#c64552;--bad:#fff0f1;--blue:#326bc8;--sky:#ebf4ff;--nav:232px;--gap:clamp(16px,1.25vw,30px);--pad:clamp(18px,1.42vw,32px);color-scheme:light}
-:root.dark{color-scheme:dark;--bg:#101322;--sheet:#191e31;--ink:#eff2ff;--muted:#a6afc8;--line:#2b324c;--light:#20263c;--purple:#aba1ff;--tint:#302d56;--good:#66e5bc;--mint:#163e38;--red:#ff9da8;--bad:#442534;--blue:#91bdff;--sky:#1e3659}
+:root{
+  --bg:#f2f4fa;--bg-accent:#e8edff;--sheet:#ffffff;--sheet-2:#f8f9fd;
+  --ink:#141b34;--ink-2:#38425e;--muted:#67728f;--line:#e4e8f4;--line-strong:#d3daec;
+  --light:#f4f6fc;--purple:#5b4bf0;--purple-2:#7a6cff;--tint:#eeecff;
+  --good:#057a55;--mint:#e3f8ef;--red:#c43c4b;--bad:#fff0f2;
+  --blue:#2962cc;--sky:#e9f2ff;--amber:#b45309;--cream:#fff6e5;
+  --shadow:0 1px 2px rgba(20,27,52,.04),0 8px 24px -10px rgba(34,42,89,.08);
+  --shadow-lg:0 20px 60px -16px rgba(20,27,52,.22);
+  --nav:244px;--gap:clamp(14px,1.2vw,24px);--pad:clamp(18px,1.35vw,28px);
+  --radius:16px;--radius-sm:10px;
+  color-scheme:light;
+}
+:root.dark{
+  color-scheme:dark;
+  --bg:#0b0f1c;--bg-accent:#151d38;--sheet:#13192b;--sheet-2:#171f35;
+  --ink:#eef2ff;--ink-2:#c7d0e8;--muted:#8f9ab8;--line:#232c45;--line-strong:#303c5e;
+  --light:#1a2238;--purple:#8f84ff;--purple-2:#a89eff;--tint:#27244d;
+  --good:#4ee6b5;--mint:#10352d;--red:#ff8d99;--bad:#3d1d29;
+  --blue:#7db2ff;--sky:#162b4d;--amber:#fbbf24;--cream:#382a12;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 12px 30px -12px rgba(0,0,0,.45);
+  --shadow-lg:0 24px 70px -18px rgba(0,0,0,.72);
+}
+@keyframes pulseRing{0%{box-shadow:0 0 0 0 rgba(16,185,129,.45)}70%{box-shadow:0 0 0 7px rgba(16,185,129,0)}100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 [hidden],#notice:empty,pre:empty{display:none!important}
-body{margin:0;background:var(--bg);font:clamp(14px,.66vw,16px)/1.58 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+body{
+  margin:0;color:var(--ink);
+  background:radial-gradient(900px 420px at 88% -8%,var(--bg-accent),transparent 60%),var(--bg);
+  font:clamp(13.5px,.66vw,15.5px)/1.58 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+  min-height:100vh;
+}
 body.signed{padding-left:var(--nav)}
-main{padding:clamp(22px,1.9vw,44px);margin:auto;max-width:2540px}
-button,input,select,a.action{font:inherit;border-radius:9px;line-height:1.5;padding:9px 14px;border:1px solid transparent}
-button,a.action{font-size:.92em;cursor:pointer;color:#fff;background:#6052e7;font-weight:600;transition:background .16s,box-shadow .16s,transform .16s;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
-button:hover,a.action:hover{background:#4f41ce;box-shadow:0 3px 12px #4133b321}button:active{transform:translateY(1px)}button:disabled{opacity:.5;cursor:default}
-button.light{background:var(--sheet);color:var(--ink);border-color:var(--line)}button.light:hover{background:var(--tint);color:var(--purple)}
-button.red{color:var(--red);background:var(--bad)}button.ghost{color:var(--purple);background:none;padding:6px 2px;box-shadow:none}
-input,select{background:var(--sheet);color:var(--ink);border-color:var(--line);width:100%;min-width:0;font-size:.94em}
-input::placeholder{color:var(--muted)}input[type=checkbox]{width:auto;accent-color:#6356e9}
-:focus-visible{outline:3px solid #958afa88;outline-offset:2px}
+main{padding:clamp(20px,1.75vw,38px);margin:auto;max-width:2480px}
+button,input,select,textarea,a.action{
+  font:inherit;border-radius:var(--radius-sm);line-height:1.45;padding:9px 14px;border:1px solid transparent
+}
+button,a.action{
+  font-size:.92em;cursor:pointer;color:#fff;
+  background:linear-gradient(135deg,var(--purple),#4d3ee0);
+  font-weight:600;transition:all .16s ease;display:inline-flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;
+  box-shadow:0 2px 8px rgba(91,75,240,.22);
+}
+button:hover,a.action:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 6px 16px rgba(91,75,240,.28)}
+button:active{transform:translateY(0)}button:disabled{opacity:.48;cursor:default;transform:none;box-shadow:none}
+button.light{background:var(--sheet);color:var(--ink);border-color:var(--line);box-shadow:none}
+button.light:hover{background:var(--tint);color:var(--purple);border-color:color-mix(in srgb,var(--purple) 30%,transparent)}
+button.red{color:var(--red);background:var(--bad);border-color:color-mix(in srgb,var(--red) 18%,transparent);box-shadow:none}
+button.red:hover{background:color-mix(in srgb,var(--bad) 80%,var(--red) 12%)}
+button.ghost{color:var(--purple);background:none;padding:5px 6px;box-shadow:none}
+button.ghost:hover{background:var(--tint);transform:none}
+input,select,textarea{
+  background:var(--sheet);color:var(--ink);border-color:var(--line-strong);width:100%;min-width:0;font-size:.93em;
+  transition:border-color .15s,box-shadow .15s
+}
+textarea{resize:vertical;font-family:Consolas,"SFMono-Regular",monospace;font-size:.86em;line-height:1.5}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--purple);box-shadow:0 0 0 3px color-mix(in srgb,var(--purple) 18%,transparent)}
+input::placeholder,textarea::placeholder{color:var(--muted)}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--purple);cursor:pointer}
+input:read-only,input:disabled,select:disabled{opacity:.65;background:var(--light);cursor:not-allowed}
 a{color:var(--purple);text-decoration:none}a:hover{text-decoration:underline}
-small,.muted{color:var(--muted);font-size:.87em}h1,h2,p{margin:0}h1{font-size:1.85em;letter-spacing:-.03em}h2{font-size:1.18em;display:flex;align-items:center;gap:10px}
+small,.muted{color:var(--muted);font-size:.86em}
+h1,h2,h3,p{margin:0}h1{font-size:1.75em;letter-spacing:-.03em;font-weight:750}
+h2{font-size:1.12em;display:flex;align-items:center;gap:9px;font-weight:700}
+h3{font-size:.98em;font-weight:700;color:var(--ink-2)}
 .row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
-nav{position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--nav);background:radial-gradient(ellipse 145% 40% at 0 0,#282650,transparent),#14192f;color:white;z-index:3;padding:32px 16px 20px;overflow:auto}
-.brand{display:flex;align-items:center;gap:13px;font-size:22px;font-weight:750;letter-spacing:2px;line-height:1.25;margin:0 10px 20px}
-.brand small{display:block;font:600 10px/1.9 "Segoe UI",sans-serif;letter-spacing:2.3px;color:#9fa6ce}
-nav button{width:100%;justify-content:flex-start;color:#bdc5de;gap:14px;background:none;padding:13px 17px;margin:4px 0;white-space:nowrap;font-size:.97em;font-weight:500}
-nav button svg{flex-shrink:0}nav button:hover{color:#fff;background:#ffffff0e}
-nav button.selected{background:linear-gradient(110deg,#6559e9,#5645d6);color:white;box-shadow:0 4px 14px #0809573b}
-nav article small{display:block;font-size:12px;color:#8d96b6;letter-spacing:1.6px;margin:28px 17px 12px}
-nav footer{margin-top:auto;padding-top:30px}nav footer button{padding:9px 14px}
-#botNav{display:flex;background:#ffffff08;border:1px solid #ffffff12;padding:14px;gap:11px;margin-bottom:18px}
-#botNav span{min-width:0;overflow:hidden;text-overflow:ellipsis}#botNav small{display:block;color:#95a1c6;font-size:12px}
-#botNav svg{width:34px;height:34px;background:#248fdb;border-radius:50%;padding:7px}
-#top{margin-bottom:var(--gap)}#top .row{gap:12px}
-#clock{display:inline-flex;align-items:center;gap:9px;margin-right:8px}
-#clock:before,.tag:before,.pulse:before{content:"";width:7px;height:7px;background:currentColor;display:inline-block;border-radius:50%;flex-shrink:0}
-#clock:before{background:#18bb88;box-shadow:0 0 0 4px #17ba8718}#clock.error:before{background:#ed6877}
-.icon{width:40px;height:40px;padding:0}#theme svg+svg,.dark #theme svg:first-child{display:none}.dark #theme svg+svg{display:block}
-section,dialog{background:var(--sheet);border:1px solid var(--line);border-radius:17px;padding:var(--pad);box-shadow:0 3px 8px #1c294704;min-width:0}
+.row-start{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+
+/* Sidebar */
+nav{
+  position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;width:var(--nav);
+  background:radial-gradient(ellipse 140% 42% at 0 0,#2d2966,transparent 70%),linear-gradient(180deg,#12172b,#0c1020);
+  color:#fff;z-index:4;padding:26px 14px 18px;overflow:auto;border-right:1px solid rgba(255,255,255,.06);
+}
+.brand{display:flex;align-items:center;gap:12px;font-size:20px;font-weight:750;letter-spacing:1.6px;line-height:1.2;margin:0 8px 18px}
+.brand svg{filter:drop-shadow(0 6px 18px rgba(113,99,255,.45));flex-shrink:0}
+.brand small{display:block;font:600 9.5px/1.8 "Segoe UI",sans-serif;letter-spacing:2.4px;color:#9da7d4}
+nav button{
+  width:100%;justify-content:flex-start;color:#b8c2df;gap:12px;background:none;
+  padding:11px 14px;margin:2px 0;white-space:nowrap;font-size:.94em;font-weight:500;
+  box-shadow:none;position:relative;border-radius:11px;
+}
+nav button svg{flex-shrink:0;opacity:.85}
+nav button:hover{color:#fff;background:rgba(255,255,255,.07);transform:none;box-shadow:none}
+nav button.selected{
+  color:#fff;background:linear-gradient(105deg,rgba(108,95,255,.95),rgba(82,66,220,.88));
+  box-shadow:0 6px 18px rgba(72,56,210,.38),inset 0 1px 0 rgba(255,255,255,.2);
+}
+nav button.selected svg{opacity:1}
+nav button.selected::before{
+  content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3.5px;border-radius:0 4px 4px 0;background:#7ef2e2
+}
+nav article small{display:block;font-size:11px;font-weight:600;color:#7884ab;letter-spacing:1.6px;margin:22px 14px 8px;text-transform:uppercase}
+nav footer{margin-top:auto;padding-top:20px;border-top:1px solid rgba(255,255,255,.07)}
+nav footer button{padding:9px 12px;font-size:.9em}
+#botNav{display:flex;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:11px 12px;gap:10px;margin-bottom:10px}
+#botNav span{min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#botNav small{display:block;color:#93a0ca;font-size:11px}
+#botNav svg{width:32px;height:32px;background:linear-gradient(135deg,#33a8f0,#1f83cf);border-radius:50%;padding:7px;flex-shrink:0}
+
+/* Top bar */
+#top{margin-bottom:var(--gap);padding-bottom:14px;border-bottom:1px solid var(--line)}
+#top .row{gap:10px}
+#clock{
+  display:inline-flex;align-items:center;gap:8px;padding:6px 13px;border-radius:999px;
+  background:var(--sheet);border:1px solid var(--line);font-size:.83em;color:var(--ink-2);
+}
+#clock::before{content:"";width:7px;height:7px;border-radius:50%;background:#10b981;animation:pulseRing 2.2s infinite}
+#clock.error::before{background:#ef4444;animation:none}
+.icon{width:38px;height:38px;padding:0;border-radius:10px}
+#theme svg+svg,.dark #theme svg:first-child{display:none}.dark #theme svg+svg{display:block}
+
+/* Cards */
+section,dialog{
+  background:var(--sheet);border:1px solid var(--line);border-radius:var(--radius);
+  padding:var(--pad);box-shadow:var(--shadow);min-width:0;
+}
+#home > div:not([hidden]),#home > section:not([hidden]){animation:fadeUp .2s ease}
 #numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);margin-bottom:var(--gap)}
-#numbers section{padding-block:clamp(16px,1vw,24px);cursor:pointer;position:relative;isolation:isolate;overflow:hidden;transition:box-shadow .2s,transform .2s;background:linear-gradient(112deg,transparent 44%,var(--wash)),var(--sheet)}
-#numbers section:hover{transform:translateY(-2px);box-shadow:0 8px 22px #2229570d}
-#numbers b{font-size:.97em;font-weight:600}#numbers strong{display:block;font:700 clamp(27px,1.75vw,43px)/1.4 "Segoe UI",sans-serif;letter-spacing:-1px;margin:6px 0}
-#numbers strong em{font:500 .5em "Segoe UI",sans-serif;color:var(--muted);letter-spacing:0}
-#numbers svg{position:absolute;width:32%;max-width:128px;right:4%;top:50%;transform:translateY(-50%);z-index:-1}
-#numbers small{display:block;color:var(--muted)}
-#split{display:grid;grid-template-columns:minmax(0,1.92fr) minmax(320px,1fr);gap:var(--gap);align-items:stretch}
-#split.single{grid-template-columns:minmax(0,1fr)}#stock{order:-1;container-type:inline-size}
+#numbers section{
+  padding-block:clamp(16px,1.05vw,22px);cursor:pointer;position:relative;isolation:isolate;overflow:hidden;
+  transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease;
+  background:linear-gradient(125deg,var(--sheet) 45%,var(--wash));
+}
+#numbers section:hover{transform:translateY(-3px);box-shadow:0 14px 32px -12px rgba(40,48,100,.18);border-color:color-mix(in srgb,var(--purple) 32%,var(--line))}
+#numbers b{font-size:.9em;font-weight:600;color:var(--ink-2)}
+#numbers strong{display:block;font:750 clamp(26px,1.7vw,40px)/1.35 "Segoe UI",sans-serif;letter-spacing:-1px;margin:4px 0}
+#numbers strong em{font:500 .48em "Segoe UI",sans-serif;color:var(--muted);letter-spacing:0}
+#numbers svg{position:absolute;width:30%;max-width:118px;right:4%;top:50%;transform:translateY(-50%);z-index:-1;opacity:.92}
+#numbers small{display:block;color:var(--muted);font-size:.82em}
+
+/* Split layout */
+#split{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(320px,1fr);gap:var(--gap);align-items:stretch}
+#split.single{grid-template-columns:minmax(0,1fr)}
+#stock{order:-1;container-type:inline-size}
 #forum{display:flex;flex-direction:column;min-width:0}
-section h2:not(#greeting):before{content:"";width:4px;height:17px;border-radius:2px;background:#7162f0}
-#stockTabs,.tabs{display:flex;gap:3px;background:var(--light);border-radius:9px;padding:4px;width:max-content}
-#stockTabs button{background:none;color:var(--muted);padding:6px 17px;border:0}
-#stockTabs button[aria-pressed=true]{background:var(--sheet);box-shadow:0 1px 5px #2530601a;color:var(--purple)}
-#stockInfo,#summary{margin:14px 0}#stock .subline{display:flex;gap:15px;align-items:center;flex-wrap:wrap;margin:12px 0 14px}
-#stock .subline p{margin:0}#tools,.logTools{display:grid;grid-template-columns:1.65fr 1fr 1fr 1fr;gap:10px}
-#tools>*{background-color:var(--light)}#displayInfo{margin:6px 0}
-#stockList,.feed,#logs{scrollbar-width:thin;scrollbar-color:var(--line) transparent;overflow:auto;max-height:68vh}
-.plan,.tableHead{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.85fr) minmax(0,1fr) 78px;align-items:center;gap:16px;padding:12px;overflow-wrap:anywhere}
-.tableHead{background:var(--light);color:var(--muted);font-weight:500;font-size:.86em;border-radius:8px;padding-block:11px}
+section h2:not(#greeting)::before{
+  content:"";width:4px;height:16px;border-radius:3px;
+  background:linear-gradient(180deg,var(--purple-2),var(--purple));flex-shrink:0
+}
+.tabs{display:inline-flex;gap:3px;background:var(--light);border:1px solid var(--line);border-radius:10px;padding:3px}
+.tabs button{background:none;color:var(--muted);padding:6px 15px;border:0;box-shadow:none;font-size:.88em;border-radius:7px}
+.tabs button:hover{color:var(--ink);transform:none;box-shadow:none}
+.tabs button[aria-pressed=true]{background:var(--sheet);box-shadow:0 1px 4px rgba(20,27,52,.12);color:var(--purple);font-weight:650}
+
+/* Stock section */
+#stockInfo,#summary{margin:12px 0}
+#stock .subline{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#stock .subline p{margin:0}
+#streamBar{
+  display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;padding:10px 14px;
+  background:var(--sheet-2);border:1px solid var(--line);border-radius:11px;margin-bottom:13px;font-size:.85em;color:var(--muted)
+}
+#streamBar:empty{display:none}
+#streamBar b{color:var(--good);font-weight:650}#streamBar .warn{color:var(--amber);font-weight:600}
+#streamBar a{font-weight:600}
+#tools,.logTools{display:grid;grid-template-columns:1.65fr 1fr 1fr 1fr;gap:9px}
+#tools>*{background-color:var(--sheet-2)}
+#displayInfo{margin:8px 0}
+#stockList,.feed,#logs{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent;overflow:auto;max-height:68vh}
+.plan,.tableHead{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.75fr) minmax(0,1fr) 82px;align-items:center;gap:14px;padding:12px;overflow-wrap:anywhere}
+.tableHead{background:var(--light);color:var(--muted);font-weight:600;font-size:.82em;border-radius:9px;padding-block:10px;border:1px solid var(--line)}
 .tableHead span:last-child{text-align:center}
-.plan{border-bottom:1px solid var(--line);font-size:.93em;min-height:86px}
+.plan{border-bottom:1px solid var(--line);font-size:.92em;min-height:84px;transition:background .12s;border-radius:8px}
 .plan:hover,.post:hover,.logEntry[open],.logEntry summary:hover{background:var(--light)}
-.plan a,.plan strong{font-weight:650;font-size:1.06em;color:var(--ink)}
-.plan a:hover{color:var(--purple)}.plan small{display:block;font-size:.89em;margin-top:4px;overflow-wrap:anywhere}
-.plan .price{font-size:1.09em;font-weight:650}
-.plan .price small{font-size:.77em;font-weight:400}
+.plan a,.plan strong{font-weight:650;font-size:1.04em;color:var(--ink)}
+.plan a:hover{color:var(--purple)}.plan small{display:block;font-size:.84em;margin-top:4px;overflow-wrap:anywhere}
+.plan small.diff-note{color:var(--amber);font-weight:600}
+.plan .price{font-size:1.05em;font-weight:700;color:var(--ink)}
+.plan .price small{font-size:.78em;font-weight:400;color:var(--muted)}
 .plan .tag{justify-self:center}
 .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-.chips span,.category,.tag,.logEntry em{display:inline-flex;align-items:center;background:var(--tint);color:var(--purple);padding:3px 8px;border-radius:6px;font-size:12px;line-height:1.55;font-weight:550;font-style:normal}
+.chips span,.category,.tag,.logEntry em,.pill{
+  display:inline-flex;align-items:center;gap:5px;padding:2.5px 8px;border-radius:6px;
+  font-size:11.5px;line-height:1.5;font-weight:600;font-style:normal;
+  background:var(--tint);color:var(--purple)
+}
 .chips span:first-child{background:var(--sky);color:var(--blue)}
-.chips span:nth-child(n+3){background:var(--light);color:var(--muted)}
-.tag{gap:6px;border-radius:20px;background:var(--mint);color:var(--good);padding:4px 10px}.tag.off{background:var(--light);color:var(--muted)}.tag:before{width:6px;height:6px}
-#more{display:flex;margin:12px auto 0}#stock>p.muted{font-size:.82em;margin-top:12px}
+.chips span:nth-child(n+3){background:var(--light);color:var(--muted);border:1px solid var(--line)}
+.pill.env{background:var(--sky);color:var(--blue);font-family:Consolas,monospace;font-weight:500}
+.pill.web{background:var(--tint);color:var(--purple)}
+.pill.lock{background:var(--cream);color:var(--amber)}
+.pill.def{background:var(--light);color:var(--muted);border:1px solid var(--line)}
+.tag{border-radius:999px;background:var(--mint);color:var(--good);padding:3.5px 10px;border:1px solid color-mix(in srgb,var(--good) 20%,transparent)}
+.tag.off{background:var(--light);color:var(--muted);border-color:var(--line)}
+.tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+#more{display:flex;margin:14px auto 0}
+#stock>p.muted{font-size:.82em;margin-top:12px}
 #split:not(.single) #stockList{max-height:none}
 .feed{margin-top:8px}#split:not(.single) .feed{flex:1 1 0;height:0;max-height:none}
-.post{display:flex;flex-direction:column;gap:7px;border-bottom:1px solid var(--line);padding:15px 3px;color:var(--ink);overflow-wrap:anywhere}
-.post:hover{text-decoration:none;color:var(--purple)}.post strong{font-size:1em;font-weight:600}
-.post .row{gap:5px}.post small{margin-left:8px}.post .tag{padding:1px 8px}
-#forum select{width:auto;font-size:.9em;padding:7px 9px}#forum .muted{font-size:.85em}
-#recent{margin-top:var(--gap)}#recentList>div{display:grid;grid-template-columns:90px 130px 1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:13px 0;font-size:.92em}
-#recentList{margin-top:16px}#recentList .preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,405px),1fr));gap:18px;margin-top:22px}
-.site{padding:21px;border:1px solid var(--line);border-radius:12px;align-content:space-between;overflow-wrap:anywhere}
-.site strong{margin-right:12px;font-size:1.1em}.site .muted{margin:14px 0 6px}.site>.row{margin-top:10px}
-#telegram{display:flex;align-items:center;flex-wrap:wrap;gap:16px}
-.tg{display:flex;align-items:center;gap:12px}.tg svg{padding:7px;background:#249be0;border-radius:50%;width:44px;height:44px}.tg h2:before{display:none}
-.status{color:var(--good);font-weight:600;margin-right:auto}
-.logTools{grid-template-columns:1fr 1fr 2fr auto;margin:22px 0 12px}
-#logSummary{margin:15px 0;color:var(--muted);font-size:.9em}#logCount{color:var(--purple);font-weight:600}
-#logs{border:1px solid var(--line);border-radius:12px}
+.post{display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line);padding:13px 6px;color:var(--ink);overflow-wrap:anywhere;border-radius:8px;transition:background .12s}
+.post:hover{text-decoration:none;color:var(--purple)}.post strong{font-size:.96em;font-weight:600;line-height:1.45}
+.post .row{gap:6px}.post small{margin-left:6px}.post .tag{padding:1px 8px}
+#forum select{width:auto;font-size:.88em;padding:6px 10px}
+
+/* Recent & Sites */
+#recent{margin-top:var(--gap)}
+#recentList>div{display:grid;grid-template-columns:86px 130px 1fr auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0;font-size:.91em}
+#recentList{margin-top:12px}#recentList .preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px;margin-top:18px}
+.site{padding:19px;border:1px solid var(--line);border-radius:13px;background:var(--sheet-2);align-content:space-between;overflow-wrap:anywhere;transition:border-color .15s,box-shadow .15s}
+.site:hover{border-color:color-mix(in srgb,var(--purple) 30%,var(--line));box-shadow:var(--shadow)}
+.site strong{margin-right:10px;font-size:1.06em}.site .muted{margin:10px 0 4px}.site>.row{margin-top:10px}
+
+/* Telegram card */
+#telegram{display:flex;flex-direction:column;gap:18px}
+.tg-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
+.tg{display:flex;align-items:center;gap:14px}
+.tg svg{padding:8px;background:linear-gradient(135deg,#33a8f0,#1d80cb);border-radius:14px;width:48px;height:48px;box-shadow:0 8px 20px rgba(36,155,224,.28)}
+.tg h2::before{display:none}
+.tg-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kv{padding:14px 16px;border-radius:12px;background:var(--sheet-2);border:1px solid var(--line)}
+.kv small{display:block;margin-bottom:4px}
+.kv strong{font-size:1.02em;word-break:break-all}
+
+/* Settings page */
+#settingsSection .settings-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:16px}
+.settings-group{border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px;background:var(--sheet-2)}
+.settings-group h3{margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:14px 18px}
+.sfield{display:flex;flex-direction:column;gap:6px;background:var(--sheet);border:1px solid var(--line);padding:13px 14px;border-radius:11px}
+.sfield-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sfield-head b{font-size:.92em;font-weight:650}
+.sfield-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.sfield-check{flex-direction:row;align-items:center;justify-content:space-between}
+.sfield-check label{margin:0;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
+.settings-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-top:16px}
+#envSnippetBox{margin-top:14px}
+
+/* Logs */
+.logTools{grid-template-columns:1fr 1fr 2fr auto;margin:18px 0 12px}
+#logSummary{margin:12px 0;color:var(--muted);font-size:.88em}#logCount{color:var(--purple);font-weight:650}
+#logs{border:1px solid var(--line);border-radius:12px;background:var(--sheet-2)}
 .logEntry+.logEntry{border-top:1px solid var(--line)}
-.logEntry summary{display:grid;grid-template-columns:175px 130px 60px minmax(0,1fr) 18px;gap:16px;align-items:center;padding:16px;cursor:pointer;list-style:none;overflow-wrap:anywhere;font-size:.93em}
-.logEntry summary:after{content:"＋";color:var(--muted)}.logEntry[open] summary:after{content:"−"}
-.logEntry em{justify-content:center}.logEntry time{font-family:Consolas,monospace;color:var(--muted)}
+.logEntry summary{display:grid;grid-template-columns:168px 124px 62px minmax(0,1fr) 18px;gap:14px;align-items:center;padding:13px 15px;cursor:pointer;list-style:none;overflow-wrap:anywhere;font-size:.91em}
+.logEntry summary::after{content:"＋";color:var(--muted)}.logEntry[open] summary::after{content:"−"}
+.logEntry em{justify-content:center}.logEntry time{font-family:Consolas,monospace;color:var(--muted);font-size:.9em}
 [data-kind="发送"] em{color:var(--good);background:var(--mint)}
 [data-kind="异常"] em{color:var(--red);background:var(--bad)}
 [data-kind="库存"] em{color:var(--blue);background:var(--sky)}
-pre,.hint{background:var(--light);color:var(--muted);font:inherit;font-size:.91em;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:10px;margin:15px 0}
-.logEntry pre{background:var(--sheet);margin:0 16px 16px;color:var(--ink)}
-#notice{overflow-wrap:anywhere;position:fixed;bottom:30px;left:50%;transform:translateX(-50%);padding:14px 24px;border-radius:12px;box-shadow:0 8px 28px #16192c35;color:white;background:#252948;z-index:5}
-dialog{width:min(650px,94vw);max-height:90vh;color:inherit}dialog::backdrop{background:#11132b80;backdrop-filter:blur(4px)}
-label{display:block;font-weight:550;margin:14px 0}label :is(input:not([type=checkbox]),select){display:block;margin-top:6px;font-weight:400}
-.twocol{display:grid;grid-template-columns:1fr 1fr;gap:12px}.twocol label{margin:5px 0}
-form p{margin:12px 0}form footer{margin-top:18px}#result{max-height:42vh;overflow:auto}
-body:not(.signed){background:radial-gradient(ellipse at 12% 15%,#7461f426,transparent 45%),radial-gradient(ellipse at 90% 80%,#3bbfff1e,transparent 40%),var(--bg);min-height:100vh}
-#access{margin:10vh auto;max-width:440px;padding:clamp(22px,4vw,42px);box-shadow:0 18px 80px #32327512}
-#access .brand{margin:0 0 34px}#access .brand small{color:var(--muted)}
-#access button{width:100%;padding:13px;margin-top:12px}#access input{padding:13px}
-@container (max-width:800px){
-.plan,.tableHead{grid-template-columns:1.35fr 1.1fr .76fr 62px;gap:9px;padding-inline:6px}
-.plan .price{font-size:1em}.plan .tag{padding:4px 8px}
-#tools{grid-template-columns:1fr 1fr}}
-@container (max-width:605px){
-.tableHead{display:none}.plan{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:16px 0}
-.plan .spec{grid-row:2;grid-column:1}.plan .price{grid-row:2;grid-column:2;text-align:right;max-width:110px}
-.plan .tag{grid-row:1;grid-column:2;justify-self:end}.plan a{font-size:1em}
-#stock .subline{gap:8px}#displayInfo small{max-width:65%}}
-@media(min-width:1900px){:root{--nav:258px}nav{padding:36px 20px}nav button{padding:15px 19px}.plan{min-height:86px}}
-@media(max-width:1430px){:root{--nav:202px;--pad:18px}nav{padding:25px 12px}main{padding:24px}#numbers svg{width:29%;right:2%}#numbers b{font-size:.92em}#split{grid-template-columns:minmax(0,1.9fr) minmax(305px,1fr)}}
-@media(max-width:1210px){#split{grid-template-columns:minmax(0,1fr)}#split:not(.single) .feed{flex:auto;height:auto;max-height:520px}#numbers{grid-template-columns:repeat(2,minmax(0,1fr))}#numbers svg{max-width:100px}#numbers section{padding:14px 20px}.logEntry summary{grid-template-columns:1fr 1fr 56px 18px;gap:8px}.logEntry summary span{grid-column:1/-1;grid-row:2}.logEntry summary:after{grid-row:1;grid-column:4}}
-@media(max-width:850px){body.signed{padding:0}nav{position:sticky;top:0;padding:11px 14px;width:100%;display:block}
-nav .brand{font-size:18px;margin:0 0 9px}nav .brand svg{width:32px;height:32px}
-nav article{display:flex;overflow:auto;scrollbar-width:none;gap:5px}nav button{font-size:13px;width:auto;padding:8px 12px;margin:0}
-nav article small,nav .brand small,#botNav,nav footer svg{display:none}nav footer{position:absolute;top:10px;right:6px;padding:0}nav footer button{font-size:12px}
-main{padding:18px 14px}.logTools{grid-template-columns:1fr 1fr}#recentList>div{grid-template-columns:70px 1fr auto}#recentList .preview{grid-column:1/-1;grid-row:2}
-h1{font-size:1.5em}#clock{display:none}#notice{width:90%}}
-@media(max-width:540px){:root{--gap:12px;--pad:14px}#numbers section{padding:13px}#numbers strong{font-size:25px;margin:2px 0}#numbers svg{width:43px;right:8px}#numbers b,#numbers small{font-size:12px}#numbers strong em{font-size:14px}
-button{font-size:12px;padding:8px 10px}nav article button svg{display:none}.twocol{display:block}.logEntry summary{padding:10px}.logEntry time{font-size:12px}.post small{font-size:11px}
-#telegram{gap:10px}.status{width:100%}#history input{font-size:12px}}
-@media(max-width:385px){#numbers svg{display:none}}
+[data-kind="设置"] em{color:var(--purple);background:var(--tint)}
+pre,.hint{background:var(--light);color:var(--muted);font:inherit;font-size:.89em;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 16px;border-radius:10px;margin:12px 0;border:1px solid var(--line)}
+.logEntry pre{background:var(--sheet);margin:0 15px 14px;color:var(--ink)}
+#notice{overflow-wrap:anywhere;position:fixed;bottom:26px;left:50%;transform:translateX(-50%);padding:12px 22px;border-radius:12px;box-shadow:var(--shadow-lg);color:#fff;background:#1e243d;border:1px solid rgba(255,255,255,.12);z-index:10;font-size:.92em;max-width:90vw}
 
-[data-kind] em{font-size:12px;font-style:normal;padding:4px 10px;border-radius:6px;justify-self:end}#recentList em{color:var(--good);background:var(--mint)}#recentList [data-kind="异常"] em{color:var(--red);background:var(--bad)}
-#streamBar{display:flex;gap:9px 16px;align-items:center;flex-wrap:wrap;padding:12px 14px;background:var(--light);border-radius:10px;margin-bottom:14px;font-size:.87em;color:var(--muted)}
-#streamBar:empty{display:none}#streamBar b{color:var(--good)}#streamBar .warn{color:var(--red)}#streamBar a{font-weight:600}
+/* Modal */
+dialog{width:min(680px,94vw);max-height:90vh;color:inherit;box-shadow:var(--shadow-lg);border-radius:18px;padding:24px}
+dialog::backdrop{background:rgba(10,14,28,.55);backdrop-filter:blur(5px)}
+label{display:block;font-weight:600;margin:13px 0;font-size:.92em}
+label :is(input:not([type=checkbox]),select,textarea){display:block;margin-top:6px;font-weight:400}
+.twocol{display:grid;grid-template-columns:1fr 1fr;gap:12px}.twocol label{margin:4px 0}
+form p{margin:10px 0}form footer{margin-top:18px}#result{max-height:42vh;overflow:auto}
+.modal-tabs{margin:12px 0 6px}
+
+/* Login */
+body:not(.signed){
+  background:radial-gradient(ellipse at 14% 16%,rgba(116,97,244,.28),transparent 46%),
+             radial-gradient(ellipse at 86% 82%,rgba(56,189,248,.22),transparent 42%),var(--bg);
+}
+#access{margin:11vh auto;max-width:430px;padding:clamp(26px,4vw,40px);box-shadow:var(--shadow-lg);border-radius:20px}
+#access .brand{margin:0 0 26px}#access .brand small{color:var(--muted)}
+#access button{width:100%;padding:12px;margin-top:14px}#access input{padding:12px}
+
+/* Responsive */
+@container (max-width:800px){
+  .plan,.tableHead{grid-template-columns:1.35fr 1.1fr .78fr 68px;gap:9px;padding-inline:6px}
+  .plan .price{font-size:.98em}#tools{grid-template-columns:1fr 1fr}
+}
+@container (max-width:605px){
+  .tableHead{display:none}.plan{grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:14px 4px}
+  .plan .spec{grid-row:2;grid-column:1}.plan .price{grid-row:2;grid-column:2;text-align:right;max-width:120px}
+  .plan .tag{grid-row:1;grid-column:2;justify-self:end}
+}
+@media(max-width:1430px){:root{--nav:212px;--pad:18px}main{padding:22px}#split{grid-template-columns:minmax(0,1.85fr) minmax(300px,1fr)}}
+@media(max-width:1210px){#split{grid-template-columns:minmax(0,1fr)}#split:not(.single) .feed{flex:auto;height:auto;max-height:520px}#numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.logEntry summary{grid-template-columns:1fr 1fr 56px 18px;gap:8px}.logEntry summary span{grid-column:1/-1;grid-row:2}.logEntry summary::after{grid-row:1;grid-column:4}}
+@media(max-width:850px){
+  body.signed{padding:0}nav{position:sticky;top:0;padding:10px 12px;width:100%;display:block}
+  nav .brand{font-size:17px;margin:0 0 8px}nav .brand svg{width:30px;height:30px}
+  nav article{display:flex;overflow:auto;scrollbar-width:none;gap:4px}nav button{font-size:13px;width:auto;padding:7px 11px;margin:0}
+  nav button.selected::before{display:none}
+  nav article small,nav .brand small,#botNav,nav footer svg{display:none}
+  nav footer{position:absolute;top:10px;right:8px;padding:0;border:0}nav footer button{font-size:12px}
+  main{padding:16px 12px}.logTools{grid-template-columns:1fr 1fr}
+  #recentList>div{grid-template-columns:72px 1fr auto}#recentList .preview{grid-column:1/-1;grid-row:2}
+  h1{font-size:1.45em}#clock{display:none}#notice{width:92%}
+}
+@media(max-width:540px){
+  #numbers section{padding:13px}#numbers strong{font-size:24px}#numbers svg{width:40px;right:6px}
+  button{font-size:12px;padding:7px 10px}nav article button svg{display:none}.twocol{display:block}
+  .logEntry summary{padding:10px}.logEntry time{font-size:12px}
+}
+@media(max-width:385px){#numbers svg{display:none}}
+[data-kind] em{font-size:11.5px;font-style:normal;padding:3px 9px;border-radius:6px;justify-self:end}
+#recentList em{color:var(--good);background:var(--mint)}
+#recentList [data-kind="异常"] em{color:var(--red);background:var(--bad)}
 </style>
-<nav id="account" hidden><div class="brand"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true"><rect x="1" y="1" width="46" height="46" rx="14" fill="#7163ff"/><path d="M10 36L23 9L28 20L20 36Z" fill="white"/><path d="M24 36L30 23L38 36Z" fill="#b7ceff"/><circle cx="35" cy="13" r="3" fill="#83f1e4"/></svg><div>探路者<small>PATHFINDER</small></div></div><article><small>工作台</small><button data-page="0"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>监控概览</button><button data-page="1"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h18v13H9l-6 4z M7 9h10M7 13h6"/></svg>NS 论坛</button><button data-page="2"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h1M6 17h1"/></svg>DMIT 补货</button><button data-page="3"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13L21 3 14 21 11 14 3 13ZM11 14L21 3"/></svg>PPF 补货</button><small>系统管理</small><button data-page="4"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9 M9 4v4m5 2v4m-7 2v4"/></svg>站点与规则</button><button data-page="5"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 10L22 2 16 22 10 15 2 10 M10 15L22 2"/></svg>Telegram 通知</button><button data-page="6"><svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h14v18H5z M9 8h6M9 12h6M9 16h4"/></svg>运行日志</button></article><footer><button id="botNav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 22 3 16 21 10 15 17 8 7 14Z"/></svg><span><small>Telegram</small><span id="navBot"></span></span></button><button id="change"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10H19V21H5Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"/></svg>修改密码</button><button id="exit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4V20H10 M9 12H21 M16 7L21 12 16 17"/></svg>退出登录</button></footer></nav>
+
+<nav id="account" hidden>
+  <div class="brand">
+    <svg viewBox="0 0 48 48" width="42" height="42" aria-hidden="true"><rect x="1" y="1" width="46" height="46" rx="14" fill="#7163ff"/><path d="M10 36L23 9L28 20L20 36Z" fill="white"/><path d="M24 36L30 23L38 36Z" fill="#b7ceff"/><circle cx="35" cy="13" r="3" fill="#83f1e4"/></svg>
+    <div>探路者<small>PATHFINDER</small></div>
+  </div>
+  <article>
+    <small>工作台</small>
+    <button data-page="0"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>监控概览</button>
+    <button data-page="1"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h18v13H9l-6 4z M7 9h10M7 13h6"/></svg>NS 论坛</button>
+    <button data-page="2"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 4h18v6H3z M3 14h18v6H3z M6 7h1M6 17h1"/></svg>DMIT 补货</button>
+    <button data-page="3"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 13L21 3 14 21 11 14 3 13ZM11 14L21 3"/></svg>PPF 补货</button>
+    <small>系统管理</small>
+    <button data-page="4"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9 M9 4v4m5 2v4m-7 2v4"/></svg>站点与规则</button>
+    <button data-page="5"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M2 10L22 2 16 22 10 15 2 10 M10 15L22 2"/></svg>Telegram 通知</button>
+    <button data-page="6"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>系统设置</button>
+    <button data-page="7"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h14v18H5z M9 8h6M9 12h6M9 16h4"/></svg>运行日志</button>
+  </article>
+  <footer>
+    <button id="botNav"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 22 3 16 21 10 15 17 8 7 14Z"/></svg><span><small>Telegram</small><span id="navBot"></span></span></button>
+    <button id="change"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 10H19V21H5Z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3"/></svg>修改密码</button>
+    <button id="exit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4V20H10 M9 12H21 M16 7L21 12 16 17"/></svg>退出登录</button>
+  </footer>
+</nav>
+
 <main>
-<section id="access" hidden><div class="brand"><svg viewBox="0 0 48 48" width="46" height="46" aria-hidden="true"><rect x="1" y="1" width="46" height="46" rx="14" fill="#7163ff"/><path d="M10 36L23 9L28 20L20 36Z" fill="white"/><path d="M24 36L30 23L38 36Z" fill="#b7ceff"/><circle cx="35" cy="13" r="3" fill="#83f1e4"/></svg><div>探路者<small>PATHFINDER</small></div></div><form id="login"><h2 id="greeting"></h2><p class="muted">仅限管理员使用 · 密码至少 12 个字符</p><label>管理密码<input id="pwd" type="password" minlength="12" maxlength="200" required></label><label id="again">再次输入<input type="password" id="repeat"></label><button>进入控制台</button></form></section>
+<section id="access" hidden>
+  <div class="brand">
+    <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true"><rect x="1" y="1" width="46" height="46" rx="14" fill="#7163ff"/><path d="M10 36L23 9L28 20L20 36Z" fill="white"/><path d="M24 36L30 23L38 36Z" fill="#b7ceff"/><circle cx="35" cy="13" r="3" fill="#83f1e4"/></svg>
+    <div>探路者<small>PATHFINDER</small></div>
+  </div>
+  <form id="login">
+    <h2 id="greeting"></h2>
+    <p class="muted">仅限管理员使用 · 密码至少 12 个字符（支持 PF_ADMIN_PASSWORD 环境变量初始化）</p>
+    <label>管理密码<input id="pwd" type="password" minlength="12" maxlength="200" required></label>
+    <label id="again">再次输入<input type="password" id="repeat"></label>
+    <button>进入控制台</button>
+  </form>
+</section>
+
 <div id="home" hidden>
-<div class="row" id="top"><h1 id="heading">监控概览</h1><div class="row"><small id="clock"></small><button class="light icon" id="reload" aria-label="刷新面板" title="刷新面板"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 7 M20 4v7h-7"/></svg></button><button class="light icon" id="theme" aria-label="切换明暗模式" title="切换明暗模式"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></button></div></div>
-<div id="numbers"><section style="--wash:#7053ec0b"><b>运行站点</b><strong id="count">—</strong><small>已启动 / 全部站点</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art0" x2="0.8" y2="1"><stop stop-color="#b3a1ff"/><stop offset="1" stop-color="#7053ec"/></linearGradient></defs><ellipse cx="62" cy="88" rx="40" ry="10" fill="#7053ec" opacity=".1"/><ellipse cx="62" cy="86" rx="29" ry="7" fill="#7053ec" opacity=".12"/><g transform="translate(0 34)"><path d="M19 24L60 4L101 24V39L60 60L19 39Z" fill="#7053ec"/><path d="M19 24L60 45V60L19 39Z" fill="url(#art0)"/><path d="M19 24L60 4L101 24L60 45Z" fill="#b3a1ff"/><path d="M19 24L60 45L101 24" stroke="white" opacity=".6" fill="none"/><path d="M28 35L40 41" stroke="white" stroke-width="3" stroke-linecap="round"/></g><g transform="translate(0 13)"><path d="M19 24L60 4L101 24V39L60 60L19 39Z" fill="#7053ec"/><path d="M19 24L60 45V60L19 39Z" fill="url(#art0)"/><path d="M19 24L60 4L101 24L60 45Z" fill="#b3a1ff"/><path d="M19 24L60 45L101 24" stroke="white" opacity=".6" fill="none"/><path d="M28 35L40 41" stroke="white" stroke-width="3" stroke-linecap="round"/></g></svg></section><section style="--wash:#287be60b"><b>NodeSeek 匹配</b><strong id="matches">—</strong><small>匹配 / 最新帖子</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art1" x2="0.8" y2="1"><stop stop-color="#8dc9ff"/><stop offset="1" stop-color="#287be6"/></linearGradient></defs><ellipse cx="62" cy="88" rx="40" ry="10" fill="#287be6" opacity=".1"/><ellipse cx="62" cy="86" rx="29" ry="7" fill="#287be6" opacity=".12"/><g transform="rotate(-9 60 54)"><rect x="39" y="34" width="66" height="45" rx="13" fill="#8dc9ff"/><path d="M83 73L97 91V70" fill="#8dc9ff"/><path d="M15 29Q15 15 29 15H73Q87 15 87 29V58Q87 71 73 71H45L25 86V70Q15 68 15 56Z" fill="url(#art1)"/><path d="M31 35H69M31 49H55" stroke="white" stroke-width="5" stroke-linecap="round"/></g></svg></section><section style="--wash:#149e920b"><b>DMIT 有货</b><strong id="inventory">—</strong><small>有货 / 关注套餐</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art2" x2="0.8" y2="1"><stop stop-color="#7eebd5"/><stop offset="1" stop-color="#149e92"/></linearGradient></defs><ellipse cx="62" cy="88" rx="40" ry="10" fill="#149e92" opacity=".1"/><ellipse cx="62" cy="86" rx="29" ry="7" fill="#149e92" opacity=".12"/><path d="M19 33L60 11L101 33V74L60 96L19 74Z" fill="#149e92"/><path d="M19 33L60 55V96L19 74Z" fill="url(#art2)"/><path d="M19 33L60 11L101 33L60 55Z" fill="#7eebd5"/><path d="M38 23L79 45V63L88 58V40L47 18Z" fill="white" opacity=".72"/><path d="M29 68L42 75" stroke="white" stroke-width="4" stroke-linecap="round"/></svg></section><section style="--wash:#e8872b0b"><b>PPFlight 有货</b><strong id="ppfInventory">—</strong><small>有货 / 关注套餐</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art3" x2="0.8" y2="1"><stop stop-color="#ffd37f"/><stop offset="1" stop-color="#e8872b"/></linearGradient></defs><ellipse cx="62" cy="88" rx="40" ry="10" fill="#e8872b" opacity=".1"/><ellipse cx="62" cy="86" rx="29" ry="7" fill="#e8872b" opacity=".12"/><path d="M12 44L107 13L74 94L52 67L31 83L34 58Z" fill="#e8872b"/><path d="M12 44L107 13L34 58Z" fill="#ffd37f"/><path d="M107 13L48 61L74 94Z" fill="url(#art3)"/><path d="M34 58L107 13L48 61L31 83Z" fill="#ffe2af"/></svg></section></div>
-<div id="split"><section id="forum"><div class="row"><h2>NodeSeek 动态</h2><button class="light" id="nsEdit">编辑规则</button></div><p class="muted" id="summary"></p>
-<div class="row"><select id="source" aria-label="选择论坛"></select> <select id="filter" aria-label="筛选帖子"><option value="all">全部帖子</option><option value="yes">规则匹配</option><option value="no">已过滤</option></select></div>
-<p class="muted" style="margin-top:8px">匹配状态仅反映规则，发送结果见日志。</p><div class="feed" id="posts"></div></section>
-<section id="stock"><div class="row"><h2 id="stockTitle">DMIT 补货</h2><div class="row"><button id="snapshot" title="重新抓取当前站点，按保存的规则汇总有货型号"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11L21 3 15 21 11 14 3 11ZM11 14L21 3"/></svg>立即推送当前库存</button><button class="light" id="dmEdit">编辑规则</button></div></div>
-<div class="subline"><div id="stockTabs" class="row"><button id="showDm" class="light">DMIT</button><button id="showPpf" class="light">PPFlight</button></div><p id="stockInfo" class="muted"></p></div>
-<div id="streamBar" role="status"></div><div id="tools"><input id="query" placeholder="搜索型号、线路或 PID" aria-label="搜索套餐"><select id="region" aria-label="地区"><option value="">全部地区</option><option value="HKG">香港</option><option value="LAX">洛杉矶</option><option value="TYO">东京</option><option value="SPECIAL">特价</option></select><select id="network" aria-label="线路"><option value="">全部线路</option><option value="PRO">Pro 精品</option><option value="EB">EB 宽带优化</option><option value="T1">T1 国际</option><option value="OTHER">待核实</option></select><select id="availability" aria-label="库存"><option value="">全部库存</option><option value="yes">有货</option><option value="no">缺货</option><option value="tracked">关注中</option><option value="ignored">已排除</option></select></div>
-<div class="row" id="displayInfo"><small id="filterCount"></small><button class="ghost" id="clearStock">清空筛选</button></div>
-<div class="tableHead"><span>型号 / 线路</span><span>配置 / 流量</span><span>价格 / 上游检查</span><span>库存</span></div>
-<div id="stockList"></div><button id="more" class="light">查看全部套餐 →</button>
-<p class="muted">数据来自 <a target="_blank" rel="noreferrer" id="stockSource" href="https://stock.qixi.me/">DMIT 中文网</a>。筛选仅影响列表，通知按已保存的规则发送。<span id="planHint">点击套餐前往官网核实。</span></p></section></div>
-<section id="recent"><div class="row"><h2>近期推送</h2><button class="ghost" id="allLogs">全部日志 →</button></div><div id="recentList"></div></section>
-<section id="telegram"><div class="tg"><svg width="30" height="30" viewBox="0 0 24 24"><path fill="white" d="M2 10L22 2L18 22L10 16L18 7L7 14Z"/></svg><h2 style="margin:0">Telegram 通知</h2></div><span class="status" id="channel"></span><button class="light" id="test">发送测试</button> <button id="pair">绑定机器人</button></section>
-<section id="config"><div class="row"><h2>监控站点</h2><button id="add">＋ 添加站点</button></div><div id="cards"></div></section>
-<section id="history"><div class="row"><h2>运行日志</h2><small id="logCount"></small></div>
-<small>北京时间 · 每 10 秒刷新 · 仅存内存，每满 200 条后自动清空上一批</small>
-<div class="logTools"><select id="logSite" aria-label="日志站点"><option value="">全部站点</option></select><select id="logKind" aria-label="日志类型"><option value="">全部类型</option><option>检查</option><option>库存</option><option>发送</option><option>异常</option><option>设置</option></select><input id="logSearch" aria-label="搜索日志" placeholder="搜索型号、帖子、错误原因"><button class="light" id="pauseLogs">暂停刷新</button></div>
-<div id="logSummary"></div><div id="logs"></div></section></div>
+  <div class="row" id="top">
+    <h1 id="heading">监控概览</h1>
+    <div class="row">
+      <small id="clock"></small>
+      <button class="light icon" id="reload" aria-label="刷新面板" title="刷新面板"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 7 M20 4v7h-7"/></svg></button>
+      <button class="light icon" id="theme" aria-label="切换明暗模式" title="切换明暗模式"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/></svg><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0 M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4"/></svg></button>
+    </div>
+  </div>
+
+  <div id="numbers">
+    <section style="--wash:#7053ec14"><b>运行站点</b><strong id="count">—</strong><small>已启动 / 全部站点</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art0" x2="0.8" y2="1"><stop stop-color="#b3a1ff"/><stop offset="1" stop-color="#7053ec"/></linearGradient></defs><ellipse cx="62" cy="88" rx="40" ry="10" fill="#7053ec" opacity=".1"/><g transform="translate(0 34)"><path d="M19 24L60 4L101 24V39L60 60L19 39Z" fill="#7053ec"/><path d="M19 24L60 45V60L19 39Z" fill="url(#art0)"/><path d="M19 24L60 4L101 24L60 45Z" fill="#b3a1ff"/></g><g transform="translate(0 13)"><path d="M19 24L60 4L101 24V39L60 60L19 39Z" fill="#7053ec"/><path d="M19 24L60 45V60L19 39Z" fill="url(#art0)"/><path d="M19 24L60 4L101 24L60 45Z" fill="#b3a1ff"/></g></svg></section>
+    <section style="--wash:#287be614"><b>NodeSeek 匹配</b><strong id="matches">—</strong><small>匹配 / 最新帖子</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art1" x2="0.8" y2="1"><stop stop-color="#8dc9ff"/><stop offset="1" stop-color="#287be6"/></linearGradient></defs><g transform="rotate(-8 60 54)"><rect x="39" y="34" width="66" height="45" rx="13" fill="#8dc9ff"/><path d="M15 29Q15 15 29 15H73Q87 15 87 29V58Q87 71 73 71H45L25 86V70Q15 68 15 56Z" fill="url(#art1)"/><path d="M31 35H69M31 49H55" stroke="white" stroke-width="5" stroke-linecap="round"/></g></svg></section>
+    <section style="--wash:#149e9214"><b>DMIT 有货</b><strong id="inventory">—</strong><small>有货 / 关注套餐</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art2" x2="0.8" y2="1"><stop stop-color="#7eebd5"/><stop offset="1" stop-color="#149e92"/></linearGradient></defs><path d="M19 33L60 11L101 33V74L60 96L19 74Z" fill="#149e92"/><path d="M19 33L60 55V96L19 74Z" fill="url(#art2)"/><path d="M19 33L60 11L101 33L60 55Z" fill="#7eebd5"/><path d="M38 23L79 45V63L88 58V40L47 18Z" fill="white" opacity=".72"/></svg></section>
+    <section style="--wash:#e8872b14"><b>PPFlight 有货</b><strong id="ppfInventory">—</strong><small>有货 / 关注套餐</small><svg aria-hidden="true" viewBox="0 0 120 108"><defs><linearGradient id="art3" x2="0.8" y2="1"><stop stop-color="#ffd37f"/><stop offset="1" stop-color="#e8872b"/></linearGradient></defs><path d="M12 44L107 13L74 94L52 67L31 83L34 58Z" fill="#e8872b"/><path d="M12 44L107 13L34 58Z" fill="#ffd37f"/><path d="M107 13L48 61L74 94Z" fill="url(#art3)"/></svg></section>
+  </div>
+
+  <div id="split">
+    <section id="forum">
+      <div class="row"><h2>NodeSeek 动态</h2><button class="light" id="nsEdit">编辑规则</button></div>
+      <p class="muted" id="summary"></p>
+      <div class="row"><select id="source" aria-label="选择论坛"></select> <select id="filter" aria-label="筛选帖子"><option value="all">全部帖子</option><option value="yes">规则匹配</option><option value="no">已过滤</option></select></div>
+      <p class="muted" style="margin-top:8px">匹配状态仅反映规则，发送结果见日志。</p>
+      <div class="feed" id="posts"></div>
+    </section>
+    <section id="stock">
+      <div class="row"><h2 id="stockTitle">DMIT 补货</h2><div class="row-start"><button id="snapshot" title="重新抓取当前站点，按保存的规则汇总有货型号"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11L21 3 15 21 11 14 3 11ZM11 14L21 3"/></svg>推送当前库存</button><button class="light" id="dmEdit">编辑规则</button></div></div>
+      <div class="subline"><div id="stockTabs" class="tabs"><button id="showDm">DMIT</button><button id="showPpf">PPFlight</button></div><p id="stockInfo" class="muted"></p></div>
+      <div id="streamBar" role="status"></div>
+      <div id="tools"><input id="query" placeholder="搜索型号、线路或 PID" aria-label="搜索套餐"><select id="region" aria-label="地区"><option value="">全部地区</option><option value="HKG">香港</option><option value="LAX">洛杉矶</option><option value="TYO">东京</option><option value="SPECIAL">特价</option></select><select id="network" aria-label="线路"><option value="">全部线路</option><option value="PRO">Pro 精品</option><option value="EB">EB 宽带优化</option><option value="T1">T1 国际</option><option value="OTHER">待核实</option></select><select id="availability" aria-label="库存"><option value="">全部库存</option><option value="yes">有货</option><option value="no">缺货</option><option value="tracked">关注中</option><option value="ignored">已排除</option></select></div>
+      <div class="row" id="displayInfo"><small id="filterCount"></small><button class="ghost" id="clearStock">清空筛选</button></div>
+      <div class="tableHead"><span>型号 / 线路</span><span>配置 / 流量</span><span>价格 / 上游检查</span><span>库存</span></div>
+      <div id="stockList"></div>
+      <button id="more" class="light">查看全部套餐 →</button>
+      <p class="muted">数据来自 <a target="_blank" rel="noreferrer" id="stockSource" href="https://stock.qixi.me/">DMIT 中文网</a>。筛选仅影响列表，通知按已保存的规则发送。<span id="planHint">点击套餐前往官网核实。</span></p>
+    </section>
+  </div>
+
+  <section id="recent"><div class="row"><h2>近期推送</h2><button class="ghost" id="allLogs">全部日志 →</button></div><div id="recentList"></div></section>
+
+  <section id="config">
+    <div class="row">
+      <h2>监控站点</h2>
+      <div class="row-start">
+        <button class="light" id="exportSites">导出 JSON</button>
+        <button class="light" id="importSites">导入 JSON</button>
+        <button id="add">＋ 添加站点</button>
+      </div>
+    </div>
+    <p class="muted" style="margin-top:8px">支持通过 Web 控制台增删改，也可通过 <code>PF_SITES_JSON</code> 环境变量在首次启动时批量初始化。</p>
+    <div id="cards"></div>
+  </section>
+
+  <section id="telegram">
+    <div class="tg-head">
+      <div class="tg">
+        <svg width="30" height="30" viewBox="0 0 24 24"><path fill="white" d="M2 10L22 2L18 22L10 16L18 7L7 14Z"/></svg>
+        <div><h2>Telegram 通知</h2><small id="channel"></small></div>
+      </div>
+      <div class="row-start">
+        <button class="light" id="test">发送测试</button>
+        <button id="pair">绑定机器人</button>
+      </div>
+    </div>
+    <div class="tg-grid">
+      <div class="kv"><small>绑定状态</small><strong id="tgState">—</strong></div>
+      <div class="kv"><small>机器人名称</small><strong id="tgName">—</strong></div>
+      <div class="kv"><small>目标 Chat ID</small><strong id="tgChat">—</strong></div>
+      <div class="kv"><small>配置来源</small><strong id="tgSource">—</strong></div>
+    </div>
+    <p class="muted">支持两种绑定方式：<strong>私聊链接配对</strong> 或 <strong>直填 Token 与 Chat ID</strong>（支持群组/频道负号 ID），也支持启动时通过 <code>PF_TG_TOKEN</code> + <code>PF_TG_CHAT_ID</code> 环境变量自动绑定。</p>
+  </section>
+
+  <section id="settingsSection">
+    <div class="settings-bar">
+      <div><h2>系统设置</h2><p class="muted" id="settingsHint" style="margin-top:6px">所有配置均支持 Web 在线修改并即时热生效，同时也支持对应 PF_* 环境变量。</p></div>
+      <div class="row-start">
+        <button class="light" id="toggleSnippet">环境变量模板</button>
+        <button class="light" id="resetSettings">恢复默认/环境变量</button>
+        <button id="saveSettingsBtn">保存系统设置</button>
+      </div>
+    </div>
+    <form id="settingsForm"></form>
+    <div id="envSnippetBox" hidden>
+      <div class="row"><h3>Docker Compose 环境变量模板（基于当前生效配置）</h3><button class="light" type="button" id="copySnippet">复制 YAML</button></div>
+      <pre id="envSnippetPre"></pre>
+    </div>
+  </section>
+
+  <section id="history">
+    <div class="row"><h2>运行日志</h2><small id="logCount"></small></div>
+    <small id="logHint">北京时间 · 仅存内存</small>
+    <div class="logTools">
+      <select id="logSite" aria-label="日志站点"><option value="">全部站点</option></select>
+      <select id="logKind" aria-label="日志类型"><option value="">全部类型</option><option>检查</option><option>库存</option><option>发送</option><option>异常</option><option>设置</option></select>
+      <input id="logSearch" aria-label="搜索日志" placeholder="搜索型号、帖子、错误原因">
+      <button class="light" id="pauseLogs">暂停刷新</button>
+    </div>
+    <div id="logSummary"></div>
+    <div id="logs"></div>
+  </section>
+</div>
 <div id="notice" role="status"></div>
 </main>
-<dialog id="modal"><div class="row"><h2 id="title"></h2><button class="light" id="close">关闭</button></div>
-<form id="editor" hidden>
-<label>名称<input name="name" required maxlength="60"></label>
-<label>监控方式<select name="type"><option value="nodeseek">NodeSeek · 全站 RSS</option><option value="ppf">PPFlight · 补货监控</option><option value="dmit">DMIT · 补货监控</option><option value="feed">RSS / Atom 订阅</option><option value="links">网页新链接</option><option value="page">网页文字变化</option></select></label>
-<label data-kind="feed links page">公开网址<input name="url" type="url" placeholder="https://"></label>
-<label data-kind="links">文章路径前缀<input name="path_prefix" placeholder="/threads/"></label>
-<label data-kind="page">起始标记（可选）<input name="start" placeholder="库存状态"></label>
-<label data-kind="page">结束标记（可选）<input name="end" placeholder="商品说明"></label>
-<label data-kind="page links">网页编码<select name="encoding"><option>utf-8</option><option>gb18030</option><option>big5</option></select></label>
-<label><span id="intervalTitle">检查间隔（秒）</span><input name="interval" type="number" min="30" max="86400" required></label>
-<label>推送规则<select name="mode"><option value="all">全部提醒</option><option value="custom">自定义规则</option><option value="sale">仅 VPS 出售帖</option></select></label>
-<div id="rules">
-<label data-kind="dmit ppf">包含正则 · 型号<input name="allow_re" maxlength="180" placeholder="例如 ^LAX\..*\.(Pro|EB)\."></label>
-<label data-kind="dmit ppf">排除正则 · 型号<input name="deny_re" maxlength="180" placeholder="例如 GIANT|LARGE"></label>
-<div id="presets" hidden><button class="light" type="button" id="us">美国大陆优化</button> <button class="light" type="button" id="pro">只看美国 Pro</button> <button class="light" type="button" id="clearRe">清空正则</button><p class="muted">不区分大小写，排除优先。正则只匹配型号，中文标签可用下方关键词筛选。预览会列出关注及排除原因。</p></div>
-<div class="twocol"><label>匹配范围<select name="scope"><option value="both">标题和正文</option><option value="title">仅标题</option><option value="body">仅正文</option></select></label>
-<label>包含方式<select name="logic"><option value="any">任一关键词</option><option value="all">全部关键词</option></select></label></div>
-<label>包含关键词<input name="include" placeholder="例如 DMIT，搬瓦工，香港"></label>
-<label>排除关键词<input name="exclude" placeholder="例如 求购，已出，合租"></label>
-<small>用中文或英文逗号分隔，忽略大小写和空白。排除优先，留空不限。</small>
-<label data-kind="nodeseek" id="cats">版块<input name="categories" placeholder="例如 trade，daily"></label>
-<label data-kind="nodeseek">作者<input name="authors" placeholder="多个作者用逗号分隔"></label>
-<label data-kind="nodeseek" id="strictLabel"><input name="strict" type="checkbox"> 严格筛选，必须有 VPS 特征</label>
-<small id="nsTip">版块和作者按完整名称匹配，可参考最新帖子中的标签。不同条件需同时满足。</small>
-</div>
-<div class="hint" id="hint" role="status"></div>
-<label><input name="enabled" type="checkbox"> 启用监控</label>
-<p class="muted">首次读取论坛只建立记录，库存站点会推送有货汇总。改规则不补发旧帖，已入队的通知仍会发送。预览最多显示 3 条内容或全部套餐，不发送消息。</p>
-<footer class="row"><button type="button" id="preview" class="light">预览匹配</button><button>保存设置</button></footer>
-</form>
-<form id="binding" hidden><p>在 Telegram 向 <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> 发送 /newbot，创建专用机器人。重新绑定后，待发队列也将发到新的私聊。</p>
-<label>机器人 Token<input required type="password" id="token" autocomplete="off"></label><button>生成私聊链接</button>
-<div id="step" hidden><p>5 分钟内打开下方链接，点击「开始」，再回来确认。请勿分享链接。</p><a id="deep" class="action" target="_blank" rel="noreferrer">打开 Telegram</a> <button type="button" id="confirm">确认绑定并测试</button></div></form>
-<form id="pass" hidden><label>原密码<input type="password" required id="old"></label><label>新密码<input type="password" required minlength="12" id="fresh"></label><button>更新密码</button></form>
-<pre id="result"></pre></dialog>
+
+<dialog id="modal">
+  <div class="row"><h2 id="title"></h2><button class="light" id="close">关闭</button></div>
+  <form id="editor" hidden>
+    <label>名称<input name="name" required maxlength="60"></label>
+    <label>监控方式<select name="type"><option value="nodeseek">NodeSeek · 全站 RSS</option><option value="ppf">PPFlight · 补货监控</option><option value="dmit">DMIT · 补货监控</option><option value="feed">RSS / Atom 订阅</option><option value="links">网页新链接</option><option value="page">网页文字变化</option></select></label>
+    <label data-kind="feed links page">公开网址<input name="url" type="url" placeholder="https://"></label>
+    <label data-kind="links">文章路径前缀<input name="path_prefix" placeholder="/threads/"></label>
+    <label data-kind="page">起始标记（可选）<input name="start" placeholder="库存状态"></label>
+    <label data-kind="page">结束标记（可选）<input name="end" placeholder="商品说明"></label>
+    <label data-kind="page links">网页编码<select name="encoding"><option>utf-8</option><option>gb18030</option><option>big5</option></select></label>
+    <label><span id="intervalTitle">检查间隔（秒）</span><input name="interval" type="number" min="30" max="86400" required></label>
+    <label>推送规则<select name="mode"><option value="all">全部提醒</option><option value="custom">自定义规则</option><option value="sale">仅 VPS 出售帖</option></select></label>
+    <div id="rules">
+      <label data-kind="dmit ppf">包含正则 · 型号<input name="allow_re" maxlength="180" placeholder="例如 ^LAX\..*\.(Pro|EB)\."></label>
+      <label data-kind="dmit ppf">排除正则 · 型号<input name="deny_re" maxlength="180" placeholder="例如 GIANT|LARGE"></label>
+      <div id="presets" hidden><button class="light" type="button" id="us">美国大陆优化</button> <button class="light" type="button" id="pro">只看美国 Pro</button> <button class="light" type="button" id="clearRe">清空正则</button><p class="muted">不区分大小写，排除优先。正则只匹配型号，中文标签可用下方关键词筛选。</p></div>
+      <div class="twocol"><label>匹配范围<select name="scope"><option value="both">标题和正文</option><option value="title">仅标题</option><option value="body">仅正文</option></select></label>
+      <label>包含方式<select name="logic"><option value="any">任一关键词</option><option value="all">全部关键词</option></select></label></div>
+      <label>包含关键词<input name="include" placeholder="例如 DMIT，搬瓦工，香港"></label>
+      <label>排除关键词<input name="exclude" placeholder="例如 求购，已出，合租"></label>
+      <small>用中文或英文逗号分隔，忽略大小写和空白。排除优先，留空不限。</small>
+      <label data-kind="nodeseek" id="cats">版块<input name="categories" placeholder="例如 trade，daily"></label>
+      <label data-kind="nodeseek">作者<input name="authors" placeholder="多个作者用逗号分隔"></label>
+      <label data-kind="nodeseek" id="strictLabel"><input name="strict" type="checkbox"> 严格筛选，必须有 VPS 特征</label>
+      <small id="nsTip">版块和作者按完整名称匹配，不同条件需同时满足。</small>
+    </div>
+    <div class="hint" id="hint" role="status"></div>
+    <label class="row-start" style="cursor:pointer"><input name="enabled" type="checkbox"> 启用监控</label>
+    <footer class="row"><button type="button" id="preview" class="light">预览匹配</button><button>保存设置</button></footer>
+  </form>
+
+  <div id="binding" hidden>
+    <div class="tabs modal-tabs">
+      <button type="button" id="tabPairLink" aria-pressed="true">私聊链接配对（推荐）</button>
+      <button type="button" id="tabPairDirect" aria-pressed="false">直填 Token &amp; Chat ID</button>
+    </div>
+    <form id="pairLinkForm">
+      <p class="muted">在 Telegram 向 <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> 发送 /newbot 创建专用机器人。</p>
+      <label>机器人 Token<input required type="password" id="token" autocomplete="off" placeholder="123456:ABC-DEF..."></label>
+      <button>生成私聊链接</button>
+      <div id="step" hidden><p class="muted">5 分钟内打开下方链接并点击「开始」，再回来点击确认。</p><div class="row-start"><a id="deep" class="action" target="_blank" rel="noreferrer">打开 Telegram</a><button type="button" id="confirm">确认绑定并测试</button></div></div>
+    </form>
+    <form id="pairDirectForm" hidden>
+      <p class="muted">适合已获取 Bot Token 与 Chat ID（支持个人 ID 及群组/频道负号 ID）的场景，保存时会自动发送测试消息。</p>
+      <label>机器人 Token<input required type="password" id="directToken" autocomplete="off" placeholder="123456:ABC-DEF..."></label>
+      <label>目标 Chat ID<input required type="text" id="directChatId" placeholder="例如 123456789 或 -1001234567890"></label>
+      <button>验证并绑定</button>
+    </form>
+  </div>
+
+  <form id="importForm" hidden>
+    <p class="muted">粘贴站点 JSON 数组。导入后会校验并替换当前站点列表，已移除站点的状态文件会被自动清理。</p>
+    <label>站点 JSON<textarea id="importJson" rows="12" required></textarea></label>
+    <footer class="row"><button type="button" id="importCancel" class="light">取消</button><button>校验并导入</button></footer>
+  </form>
+
+  <form id="pass" hidden>
+    <label>原密码<input type="password" required id="old"></label>
+    <label>新密码<input type="password" required minlength="12" id="fresh"></label>
+    <button>更新密码</button>
+  </form>
+  <pre id="result"></pre>
+</dialog>
+
 <script>
-const $=id=>document.getElementById(id), modal=$('modal'), form=$('editor'), el=form.elements;
+const $=id=>document.getElementById(id),modal=$('modal'),form=$('editor'),el=form.elements;
 try{document.documentElement.classList.toggle('dark',localStorage.getItem('pf-theme')==='dark')}catch{}
 on('theme',()=>{const dark=document.documentElement.classList.toggle('dark');try{localStorage.setItem('pf-theme',dark?'dark':'light')}catch{}});
 on('reload',async()=>{await refresh();notify('面板已刷新')});
-on('botNav',()=>navigate(5));on('allLogs',()=>navigate(6));
+on('botNav',()=>navigate(5));on('allLogs',()=>navigate(7));
+
+const SETTINGS_GROUPS=[
+  {title:'基础与通知',items:[
+    {key:'tz_offset',label:'时区偏移（UTC 小时）',type:'number',step:'1'},
+    {key:'send_interval',label:'Telegram 发送间隔（秒）',type:'number',step:'0.1'},
+    {key:'max_pending',label:'单站点待发队列上限',type:'number',step:'1'},
+    {key:'panel_refresh',label:'面板自动刷新间隔（秒）',type:'number',step:'1'},
+    {key:'log_limit',label:'内存日志条数上限',type:'number',step:'10'},
+  ]},
+  {title:'网络与安全',items:[
+    {key:'http_timeout',label:'HTTP 请求超时（秒）',type:'number',step:'1'},
+    {key:'session_ttl',label:'登录会话有效期（秒）',type:'number',step:'60'},
+    {key:'allow_private_urls',label:'允许监控内网 / 本地地址',type:'bool'},
+  ]},
+  {title:'上游数据源地址',items:[
+    {key:'dmit_stockping_base',label:'StockPing API 根地址',type:'url'},
+    {key:'dmit_backup_url',label:'DMIT 中文网备用接口',type:'url'},
+    {key:'dmit_news_rss',label:'DMIT 官方公告 RSS',type:'url'},
+    {key:'ppf_official_url',label:'PPFlight 官方库存 API',type:'url'},
+    {key:'nodeseek_rss',label:'NodeSeek 全站 RSS',type:'url'},
+  ]},
+];
+const SRC_LABEL={default:['默认','def'],env:['环境变量','env'],web:['Web 配置','web'],env_locked:['环境变量锁定','lock']};
+let state={},editing='',timer,refreshTimer=null,currentRefreshSec=10;
+
+function node(tag,text,cls){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null&&text!=='')n.textContent=String(text);return n}
+function notify(t){
+  if(modal.open){$('result').textContent=t;$('result').scrollIntoView({block:'nearest'});return}
+  $('notice').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',5000)
+}
+async function api(path,data={}){
+  const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(data)});
+  const out=await r.json();if(!r.ok)throw Error(out.error||'请求失败');return out
+}
+function on(id,fn){
+  const obj=$(id),isForm=obj.tagName==='FORM';
+  obj.addEventListener(isForm?'submit':'click',async e=>{
+    e.preventDefault();const b=e.submitter||obj;b.disabled=true;
+    try{await fn()}catch(err){notify(err.message)}finally{b.disabled=false}
+  })
+}
+function openForm(id,title){
+  for(const i of ['editor','binding','pass','importForm'])$(i).hidden=i!==id;
+  for(const i of ['editor','pairLinkForm','pairDirectForm','pass','importForm'])$(i).reset();
+  $('step').hidden=true;$('result').textContent='';$('title').textContent=title;modal.showModal()
+}
 function metric(id,a,b){
- const el=$(id);el.replaceChildren(document.createTextNode(String(a)),node('em',' / '+b))
+  const target=$(id);target.replaceChildren(document.createTextNode(String(a)),node('em',' / '+b))
 }
 function recent(){
- const box=$('recentList');
- const rows=state.events.filter(x=>['发送','异常'].includes(x[2])).slice(0,5);
- box.replaceChildren(...rows.map(([when,name,kind,msg,info])=>{
-  const entry=node('div'),status=node('em',kind==='异常'?'异常':'已发送');
-  entry.dataset.kind=kind;
-  const description=(info||'').split('\n').filter(Boolean).slice(0,2).join(' · ');
-  entry.append(node('small',when.slice(-8)),node('b',name),node('span',kind==='异常'?msg:description||msg,'preview'),status);
-  return entry
- }));
- if(!rows.length)box.append(node('p','当前日志中暂无发送或异常记录','muted'))
+  const box=$('recentList');
+  const rows=(state.events||[]).filter(x=>['发送','异常'].includes(x[2])).slice(0,5);
+  box.replaceChildren(...rows.map(([when,name,kind,msg,info])=>{
+    const entry=node('div'),status=node('em',kind==='异常'?'异常':'已发送');
+    entry.dataset.kind=kind;
+    const description=(info||'').split('\n').filter(Boolean).slice(0,2).join(' · ');
+    entry.append(node('small',when.slice(-8)),node('b',name),node('span',kind==='异常'?msg:description||msg,'preview'),status);
+    return entry
+  }));
+  if(!rows.length)box.append(node('p','当前日志中暂无发送或异常记录','muted'))
 }
-let state={},editing='',timer;
-function notify(t){if(modal.open){$('result').textContent=t;$('result').scrollIntoView({block:'nearest'});return}
-$('notice').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',5000)}
-async function api(path,data={}){
-const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Panel':'1'},body:JSON.stringify(data)});
-const out=await r.json();if(!r.ok)throw Error(out.error||'请求失败');return out}
-function on(id,fn){let obj=$(id),isForm=obj.tagName==='FORM';obj.addEventListener(isForm?'submit':'click',async e=>{
-e.preventDefault();const b=e.submitter||obj;b.disabled=true;try{await fn()}catch(err){notify(err.message)}finally{b.disabled=false}})}
-function node(tag,text,cls){let n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n}
-function openForm(id,title){for(let i of ['editor','binding','pass']){$(i).hidden=i!==id;$(i).reset()}
-$('step').hidden=true;$('result').textContent='';$('title').textContent=title;modal.showModal()}
+
 const words=['include','exclude','categories','authors'];
 const modes={all:'全部提醒',custom:'自定义规则',sale:'VPS 出售'};
 function modeOf(s){
- return s.mode || (s.type==='nodeseek'&&s.strict?'sale':s.include?.length||s.exclude?.length||s.authors?.length||s.categories?.length?'custom':'all')
+  return s.mode||(s.type==='nodeseek'&&s.strict?'sale':s.include?.length||s.exclude?.length||s.authors?.length||s.categories?.length?'custom':'all')
 }
 function fields(){
- const ns=el.type.value==='nodeseek';
- el.mode.options[2].disabled=!ns;
- if(!ns&&el.mode.value==='sale')el.mode.value='custom';
- const m=el.mode.value;
- for(const label of form.querySelectorAll('[data-kind]')){
-  label.hidden=!label.dataset.kind.split(' ').includes(el.type.value);
-  label.firstElementChild.disabled=label.hidden
- }
- $('rules').hidden=m==='all';$('cats').hidden=!ns||m==='sale';$('strictLabel').hidden=!ns||m!=='sale';$('nsTip').hidden=!ns;
- const ppf=el.type.value==='ppf',dm=ppf||el.type.value==='dmit';
- $('us').textContent=ppf?'仅洛杉矶':'美国大陆优化';
- $('pro').textContent=ppf?'GLIDE 和 LIFT':'只看美国 Pro';
- el.allow_re.placeholder=ppf?'例如 GLIDE|LIFT':'例如 Pro|EB';
- el.deny_re.placeholder=ppf?'例如 边角料':'例如 LARGE|GIANT';
- $('presets').hidden=!dm;
- $('intervalTitle').textContent=dm?'库存校准间隔（秒）':'检查间隔（秒）';
- el.interval.min=ppf?15:dm?60:30;
- el.interval.readOnly=ppf;
- if(ppf)el.interval.value=15;else if(Number(el.interval.value)<Number(el.interval.min))el.interval.value=el.interval.min;
- if(ppf){
-  $('intervalTitle').textContent='官方库存检查（固定秒数）';
-  $('hint').textContent='每 15 秒检查 PPF 官方 API，限流时自动退避。StockPing 补充价格、配置与线路，官方接口异常时启用备用 SSE。按 PID 去重，未核实的配置留空。';
-  return
- }
- el.url.required=!ns&&!dm;el.path_prefix.required=el.type.value==='links';
- if(dm){
-  $('hint').textContent='StockPing SSE 实时接收补货和售罄，断线自动补漏，并与 DMIT 中文网交叉比对（备用源滞后时自动退避）。另内置 DMIT 官方公告 RSS（dmit.news）。首次汇总有货套餐，此后仅推送补货或新增有货套餐。间隔至少 60 秒。';
-  return
- }
- $('hint').textContent=m==='all'?(ns?'全站 RSS 中每条新帖都会推送，包含求购、讨论等内容。发帖高峰时消息较多。':'每次发现新内容都会推送。'):(m==='sale'?'先识别交易区 VPS 出售帖，再应用下方条件。严格模式可能漏掉冷门品牌。':'只推送符合以上条件的新内容。')+' 点击「预览匹配」可检查效果。';
+  const ns=el.type.value==='nodeseek';
+  el.mode.options[2].disabled=!ns;
+  if(!ns&&el.mode.value==='sale')el.mode.value='custom';
+  const m=el.mode.value;
+  for(const label of form.querySelectorAll('[data-kind]')){
+    label.hidden=!label.dataset.kind.split(' ').includes(el.type.value);
+    label.firstElementChild.disabled=label.hidden
+  }
+  $('rules').hidden=m==='all';$('cats').hidden=!ns||m==='sale';$('strictLabel').hidden=!ns||m!=='sale';$('nsTip').hidden=!ns;
+  const ppf=el.type.value==='ppf',dm=ppf||el.type.value==='dmit';
+  $('us').textContent=ppf?'仅洛杉矶':'美国大陆优化';
+  $('pro').textContent=ppf?'GLIDE 和 LIFT':'只看美国 Pro';
+  el.allow_re.placeholder=ppf?'例如 GLIDE|LIFT':'例如 Pro|EB';
+  el.deny_re.placeholder=ppf?'例如 边角料':'例如 LARGE|GIANT';
+  $('presets').hidden=!dm;
+  $('intervalTitle').textContent=dm?'库存校准间隔（秒）':'检查间隔（秒）';
+  el.interval.min=ppf?15:dm?60:30;el.interval.readOnly=ppf;
+  if(ppf)el.interval.value=15;else if(Number(el.interval.value)<Number(el.interval.min))el.interval.value=el.interval.min;
+  if(ppf){
+    $('intervalTitle').textContent='官方库存检查（固定秒数）';
+    $('hint').textContent='每 15 秒检查 PPF 官方 API，限流时自动退避。StockPing 补充价格、配置与线路，官方接口异常时启用备用 SSE。';
+    return
+  }
+  el.url.required=!ns&&!dm;el.path_prefix.required=el.type.value==='links';
+  if(dm){
+    $('hint').textContent='StockPing SSE 实时接收补货和售罄，断线自动补漏，并与 DMIT 中文网交叉比对（备用源滞后时自动退避）。另内置 DMIT 官方公告 RSS。';
+    return
+  }
+  $('hint').textContent=m==='all'?(ns?'全站 RSS 中每条新帖都会推送。':'每次发现新内容都会推送。'):(m==='sale'?'先识别交易区 VPS 出售帖，再应用下方条件。':'只推送符合以上条件的新内容。')+' 点击「预览匹配」可检查效果。'
 }
-function edit(s){openForm('editor',s.id?'编辑站点与规则':'添加站点');editing=s.id||'';
-for(let k of ['name','url','start','end','path_prefix','allow_re','deny_re'])el[k].value=s[k]||'';
-el.type.value=s.type||'feed';el.encoding.value=s.encoding||'utf-8';el.interval.value=s.interval||120;
-el.mode.value=modeOf(s);el.logic.value=s.logic||'any';el.scope.value=s.scope||'both';
-for(let k of words)el[k].value=(s[k]||[]).join('，');
-el.enabled.checked=s.enabled!==false;el.strict.checked=!!s.strict;fields();modal.scrollTop=0}
-function site(){let s=Object.fromEntries(new FormData(form));s.enabled=el.enabled.checked;s.strict=!el.strict.disabled&&el.strict.checked;s.interval=Number(s.interval);
-for(let k of words)s[k]=(s[k]||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);return s}
+function edit(s){
+  openForm('editor',s.id?'编辑站点与规则':'添加站点');editing=s.id||'';
+  for(const k of ['name','url','start','end','path_prefix','allow_re','deny_re'])el[k].value=s[k]||'';
+  el.type.value=s.type||'feed';el.encoding.value=s.encoding||'utf-8';el.interval.value=s.interval||120;
+  el.mode.value=modeOf(s);el.logic.value=s.logic||'any';el.scope.value=s.scope||'both';
+  for(const k of words)el[k].value=(s[k]||[]).join('，');
+  el.enabled.checked=s.enabled!==false;el.strict.checked=!!s.strict;fields();modal.scrollTop=0
+}
+function site(){
+  const s=Object.fromEntries(new FormData(form));s.enabled=el.enabled.checked;s.strict=!el.strict.disabled&&el.strict.checked;
+  s.interval=Number(s.interval);for(const k of words)s[k]=(s[k]||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);return s
+}
+
 function renderPosts(){
- const source=$('source'),old=source.value,ns=state.sites.filter(s=>s.type==='nodeseek');
- source.replaceChildren(...ns.map(s=>new Option(s.name,s.id)));
- if(ns.some(s=>s.id===old))source.value=old;
- source.hidden=ns.length<2;
- const posts=state.latest?.[source.value]||[],filter=$('filter').value;
- const current=ns.find(s=>s.id===source.value);
- $('summary').textContent=current?current.name+'  ·  '+modes[modeOf(current)]+'  ·  每 '+current.interval+' 秒检查一次'+(current.enabled===false?'  ·  已暂停':''):'在监控站点中添加 NodeSeek 查看帖子';
- metric('matches',posts.filter(p=>!p.reason).length,posts.length);
- let list=$('posts'),pos=list.scrollTop,items=[];
- for(const p of posts){
-  if(filter==='yes'&&p.reason||filter==='no'&&!p.reason)continue;
-  let a=node('a','','post'),meta=node('div','','row'),by=node('div');
-  a.href=p.link;a.target='_blank';a.rel='noopener noreferrer';
-  by.append(node('span',p.category||'未分类','category'),node('small',p.author+' · '+p.date));
-  meta.append(by,node('span',p.reason||'匹配','tag'+(p.reason?' off':'')));
-  a.append(node('strong',p.title),meta);items.push(a);
- }
- list.replaceChildren(...items);
- if(!items.length)list.append(node('p',posts.length?'本次读取中没有符合该筛选条件的帖子。':!state.bot?'绑定 Telegram 后开始读取帖子。':!current||current.enabled===false?'请启用 NodeSeek 监控。':'等待读取帖子，请查看运行日志。','hint'));
- list.scrollTop=pos
+  const source=$('source'),old=source.value,ns=(state.sites||[]).filter(s=>s.type==='nodeseek');
+  source.replaceChildren(...ns.map(s=>new Option(s.name,s.id)));
+  if(ns.some(s=>s.id===old))source.value=old;source.hidden=ns.length<2;
+  const posts=state.latest?.[source.value]||[],filter=$('filter').value;
+  const current=ns.find(s=>s.id===source.value);
+  $('summary').textContent=current?current.name+' · '+modes[modeOf(current)]+' · 每 '+current.interval+' 秒检查一次'+(current.enabled===false?' · 已暂停':''):'在站点与规则中添加 NodeSeek 查看帖子';
+  metric('matches',posts.filter(p=>!p.reason).length,posts.length);
+  const list=$('posts'),pos=list.scrollTop,items=[];
+  for(const p of posts){
+    if(filter==='yes'&&p.reason||filter==='no'&&!p.reason)continue;
+    const a=node('a','','post'),meta=node('div','','row'),by=node('div');
+    a.href=p.link;a.target='_blank';a.rel='noopener noreferrer';
+    by.append(node('span',p.category||'未分类','category'),node('small',p.author+' · '+p.date));
+    meta.append(by,node('span',p.reason||'匹配','tag'+(p.reason?' off':'')));
+    a.append(node('strong',p.title),meta);items.push(a);
+  }
+  list.replaceChildren(...items);
+  if(!items.length)list.append(node('p',posts.length?'本次读取中没有符合该筛选条件的帖子。':!state.bot?'绑定 Telegram 后开始读取帖子。':!current||current.enabled===false?'请启用 NodeSeek 监控。':'等待读取帖子，请查看运行日志。','hint'));
+  list.scrollTop=pos
 }
 $('filter').onchange=$('source').onchange=renderPosts;
 el.mode.onchange=fields;
@@ -298,174 +652,280 @@ on('us',()=>el.type.value==='ppf'?preset(String.raw`^US\.LAX`):preset(String.raw
 on('pro',()=>el.type.value==='ppf'?preset('GLIDE|LIFT'):preset(String.raw`^LAX\.(?:(?:AN[45]|AS3)\.)?Pro\.`));
 on('clearRe',()=>preset(''));
 form.oninput=()=>{$('result').textContent=''};
+
 const navButtons=Array.from(document.querySelectorAll('nav [data-page]'));
 let view=0,merchant='dmit';
 const filtersByShop={},stockFilters=['query','region','network','availability'];
 const originalOptions={region:[...$('region').options].map(o=>[o.value,o.text]),network:[...$('network').options].map(o=>[o.value,o.text])};
 function selectShop(next){
- if(merchant===next)return;
- filtersByShop[merchant]=Object.fromEntries(stockFilters.map(k=>[k,$(k).value]));
- merchant=next;
- for(const k of stockFilters)$(k).value=filtersByShop[merchant]?.[k]||'';
+  if(merchant===next)return;
+  filtersByShop[merchant]=Object.fromEntries(stockFilters.map(k=>[k,$(k).value]));
+  merchant=next;for(const k of stockFilters)$(k).value=filtersByShop[merchant]?.[k]||'';
 }
 function optionsFor(key,pairs){
- const elem=$(key),id=JSON.stringify(pairs);
- if(elem.dataset.options===id)return;
- const old=elem.dataset.shop===merchant?elem.value:filtersByShop[merchant]?.[key];
- elem.replaceChildren(...pairs.map(([value,label])=>new Option(label,value)));
- elem.dataset.options=id;elem.dataset.shop=merchant;
- elem.value=pairs.some(([value])=>value===old)?old:'';
+  const elem=$(key),id=JSON.stringify(pairs);if(elem.dataset.options===id)return;
+  const old=elem.dataset.shop===merchant?elem.value:filtersByShop[merchant]?.[key];
+  elem.replaceChildren(...pairs.map(([value,label])=>new Option(label,value)));
+  elem.dataset.options=id;elem.dataset.shop=merchant;elem.value=pairs.some(([value])=>value===old)?old:'';
 }
 on('showDm',()=>{selectShop('dmit');renderStock()});
 on('showPpf',()=>{selectShop('ppf');renderStock()});
 function navigate(i){
- view=i;
- navButtons.forEach((b,j)=>b.classList.toggle('selected',j===i));
- $('heading').textContent=navButtons[i].textContent;
- $('recent').hidden=$('numbers').hidden=i!==0;
- if(i&&window.innerWidth<=850)navButtons[i].scrollIntoView({block:'nearest',inline:'nearest'});
- if(i===2||i===3)selectShop(i===3?'ppf':'dmit');$('stockTabs').hidden=i!==0;$('split').hidden=i>3;$('split').classList.toggle('single',i!==0);
- $('forum').hidden=i>1;$('stock').hidden=i===1;
- $('config').hidden=i!==4;$('telegram').hidden=i!==5;$('history').hidden=i!==6;
- $('more').hidden=i!==0;
- if(state.sites)renderStock();
- window.scrollTo(0,0)
+  view=i;navButtons.forEach((b,j)=>b.classList.toggle('selected',j===i));
+  $('heading').textContent=navButtons[i].textContent;
+  $('recent').hidden=$('numbers').hidden=i!==0;
+  if(i&&window.innerWidth<=850)navButtons[i].scrollIntoView({block:'nearest',inline:'nearest'});
+  if(i===2||i===3)selectShop(i===3?'ppf':'dmit');
+  $('stockTabs').hidden=i!==0;$('split').hidden=i>3;$('split').classList.toggle('single',i!==0);
+  $('forum').hidden=i>1;$('stock').hidden=i===1;
+  $('config').hidden=i!==4;$('telegram').hidden=i!==5;$('settingsSection').hidden=i!==6;$('history').hidden=i!==7;
+  $('more').hidden=i!==0;
+  if(state.sites){if(i===6)renderSettings();renderStock()}
+  window.scrollTo(0,0)
 }
-navButtons.forEach((b,i)=>b.onclick=()=>navigate(i));
-navigate(0);
-function shop(type=merchant){return state.sites.find(s=>s.type===type&&s.enabled!==false)||state.sites.find(s=>s.type===type)}
+navButtons.forEach((b,i)=>b.onclick=()=>navigate(i));navigate(0);
+function shop(type=merchant){return (state.sites||[]).find(s=>s.type===type&&s.enabled!==false)||(state.sites||[]).find(s=>s.type===type)}
 on('more',()=>navigate(merchant==='ppf'?3:2));
 on('dmEdit',()=>edit(shop()||{type:merchant,name:merchant.toUpperCase()+' 补货',interval:merchant==='ppf'?15:120}));
-on('nsEdit',()=>edit(state.sites.find(s=>s.id===$('source').value)||{type:'nodeseek',name:'NodeSeek',interval:60}));
+on('nsEdit',()=>edit((state.sites||[]).find(s=>s.id===$('source').value)||{type:'nodeseek',name:'NodeSeek',interval:60}));
+
 function renderStock(){
- const isPPF=merchant==='ppf',brand=merchant.toUpperCase();
- const s=shop(),rows=state.latest?.[s?.id]||[],live=rows.filter(p=>p.available&&!p.reason).length,tracked=rows.filter(p=>!p.reason).length;
- const info=s?(state.stats[s.id]||[]).join(' '):'';
- const failed=/失败|异常/.test(info);
- for(const [type,key] of [['dmit','inventory'],['ppf','ppfInventory']]){
-  const task=shop(type),all=state.latest?.[task?.id]||[],watched=all.filter(p=>!p.reason);
-  const stale=/失败|异常/.test((state.stats[task?.id]||[]).join(' '));
-  if(all.length)metric(key,(stale?'上次 ':'')+watched.filter(p=>p.available).length,watched.length);else $(key).textContent='—';
- }
- $('snapshot').disabled=!state.bot||!state.active.includes(s?.id);
- $('stockTitle').textContent=view===0?'库存监控':brand+' 套餐';
- $('showDm').setAttribute('aria-pressed',String(!isPPF));$('showPpf').setAttribute('aria-pressed',String(isPPF));
- $('planHint').textContent=isPPF?'点击型号打开 PPFlight 官网套餐页。如未定位，请按标注选择地区和线路。':'点击套餐前往官网核实。';
- const stream=state.streams?.[s?.id],bar=$('streamBar');bar.replaceChildren();
- $('stockSource').href=isPPF?'https://www.ppflight.com/api/public/v1/stock':'https://stockping.meowvps.com/';
- $('stockSource').textContent=isPPF?'PPF 官方 API':'StockPing';
- if(stream){
-  bar.append(node('b',(isPPF?'● 备用 SSE ':'● SSE ')+stream.status,stream.status==='已连接'?'':'warn'),node('span',stream.source),
-    node('span','最近通信 '+(stream.heartbeat?.slice(11)||'等待中')),node('span','事件 #'+(stream.cursor??'—')),
-    node('span','重连 '+stream.reconnects+' 次'));
-  if(stream.last_event)bar.append(node('span','最近事件 '+stream.last_event));
-  if(stream.warning)bar.append(node('span',stream.warning,'warn'));
- }
- if(!isPPF){
-  const link=node('a','备用源 · DMIT 中文网 ↗');link.href='https://stock.qixi.me/';link.rel='noreferrer';link.target='_blank';
-  const news=node('a','官方公告 · DMIT NEWS ↗');news.href='https://dmit.news/';news.rel='noreferrer';news.target='_blank';
-  const diag=node('button','检测数据源','ghost');diag.type='button';
-  diag.onclick=async()=>{
-   diag.disabled=true;
-   try{
-    notify('正在检测 DMIT 各数据源与官网可达性…');
-    const out=await api('dmit_diagnose');
-    for(let i of ['editor','binding','pass'])$(i).hidden=true;
-    $('title').textContent='DMIT 数据源实时检测';
-    $('result').textContent=out.message;
-    modal.showModal();
-   }catch(err){notify(err.message)}finally{diag.disabled=false}
-  };
-  bar.append(link,news,diag);
- }
- $('query').placeholder=isPPF?'搜索型号、配置或线路':'搜索型号、线路或 PID';
- for(const k of ['region','network']){
-  const opts=isPPF?[[ '',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?p.tags[0]+' '+p.region:p.network==='SCRAP'?'边角料':p.network])).entries()].sort()]:originalOptions[k];
-  optionsFor(k,opts)
- }
- $('navBot').textContent=state.bot||'未绑定';
- $('dmEdit').textContent=s?'编辑规则':'添加监控';
- $('stockInfo').textContent=!s?'尚未配置 '+brand+'。':s.enabled===false?'已暂停 · 在站点与规则中启用':(failed?'库存可能过期 · '+info+' · ':'')+'每 '+s.interval+' 秒校准 · '+(rows.length?'最近校准 '+(stream?.checked||'—')+' · 关注 '+tracked+' / '+rows.length+' · 其中 '+live+' 个显示有货':info||'等待读取');
- const q=$('query').value.trim().toLowerCase(),region=$('region').value,network=$('network').value,filter=$('availability').value;
- const list=rows.filter(p=>(!network||p.network===network)&&(!region||p.region===region||p.title.toUpperCase().startsWith(region+'.'))&&
- (!filter||(filter==='tracked'?!p.reason:filter==='ignored'?!!p.reason:!p.stale&&p.available===(filter==='yes')))&&
- (p.title+' '+p.body+' '+p.specs+' '+p.network+' '+(p.pid||p.id)).toLowerCase().includes(q)).sort((a,b)=>Number(b.available)-Number(a.available)||a.title.localeCompare(b.title));
- const items=list.slice(0,view===0?8:undefined).map(p=>{
-  const line=node('div','','plan'),meta=node('div'),a=node(p.link?'a':'strong',p.title+(p.link?' ↗':''));
-  if(p.link){a.href=p.link;a.target='_blank';a.rel='noopener noreferrer'}
-  const code=isPPF?p.pid:p.id;
-  meta.append(a);
-  const tags=node('div','','chips');
-  for(const t of p.tags||[])tags.append(node('span',t));
-  meta.append(tags);
-  const detail=isPPF?'PID '+code+' · '+p.source+' · '+(p.link?'官网筛选 · '+p.region+(p.network==='SCRAP'?'':' → '+p.network):'暂无官方链接'):'PID '+code+' · '+p.mapping;
-  if(isPPF||view!==0)meta.append(node('small',detail));else meta.title=detail;if(!isPPF&&p.source==='DMIT 中文网'&&view===0)meta.append(node('small',p.source));
-  if(p.reason)meta.append(node('small','已排除 · '+p.reason));
-  if(p.cross_note)meta.append(node('small',p.cross_note));
-  const spec=node('div',p.specs,'spec'),price=node('div',p.price+(p.qty_text?' · '+p.qty_text:''),'price');
-  spec.append(node('small',p.traffic));price.append(node('small',(p.checked||'时间未知')+(p.last_change?' · 变动 '+p.last_change:'')));
-  line.append(meta,spec,price,node('span',p.stale?'待核实':p.available?'有货':'缺货','tag'+(p.available&&!p.stale?'':' off')));return line
- });
- const stockBox=$('stockList'),stockPos=stockBox.scrollTop;
- stockBox.replaceChildren(...items);
- if(!items.length)stockBox.append(node('p',rows.length?'没有符合当前筛选的套餐':'暂无库存数据，请检查监控状态与运行日志。','hint'));
- stockBox.scrollTop=stockPos;
- $('filterCount').textContent='筛选结果 '+list.length+' / '+rows.length+' 个 · '+(s&&modeOf(s)==='custom'?'自定义提醒':'全部提醒');
- $('more').textContent='查看套餐列表（'+list.length+'） →';
+  const isPPF=merchant==='ppf',brand=merchant.toUpperCase();
+  const s=shop(),rows=state.latest?.[s?.id]||[],live=rows.filter(p=>p.available&&!p.reason).length,tracked=rows.filter(p=>!p.reason).length;
+  const info=s?(state.stats[s.id]||[]).join(' '):'';const failed=/失败|异常/.test(info);
+  for(const [type,key] of [['dmit','inventory'],['ppf','ppfInventory']]){
+    const task=shop(type),all=state.latest?.[task?.id]||[],watched=all.filter(p=>!p.reason);
+    const stale=/失败|异常/.test((state.stats[task?.id]||[]).join(' '));
+    if(all.length)metric(key,(stale?'上次 ':'')+watched.filter(p=>p.available).length,watched.length);else $(key).textContent='—';
+  }
+  $('snapshot').disabled=!state.bot||!(state.active||[]).includes(s?.id);
+  $('stockTitle').textContent=view===0?'库存监控':brand+' 套餐';
+  $('showDm').setAttribute('aria-pressed',String(!isPPF));$('showPpf').setAttribute('aria-pressed',String(isPPF));
+  $('planHint').textContent=isPPF?'点击型号打开 PPFlight 官网套餐页。':'点击套餐前往官网核实。';
+  const stream=state.streams?.[s?.id],bar=$('streamBar');bar.replaceChildren();
+  $('stockSource').href=isPPF?(state.settings?.ppf_official_url||'https://www.ppflight.com/api/public/v1/stock'):(state.settings?.dmit_stockping_base||'https://stockping.meowvps.com/');
+  $('stockSource').textContent=isPPF?'PPF 官方 API':'StockPing';
+  if(stream){
+    bar.append(node('b',(isPPF?'● 备用 SSE ':'● SSE ')+stream.status,stream.status==='已连接'?'':'warn'),
+      node('span',stream.source),node('span','最近通信 '+(stream.heartbeat?.slice(11)||'等待中')),
+      node('span','事件 #'+(stream.cursor??'—')),node('span','重连 '+stream.reconnects+' 次'));
+    if(stream.last_event)bar.append(node('span','最近事件 '+stream.last_event));
+    if(stream.warning)bar.append(node('span',stream.warning,'warn'));
+  }
+  if(!isPPF){
+    const link=node('a','备用源 · DMIT 中文网 ↗');link.href='https://stock.qixi.me/';link.rel='noreferrer';link.target='_blank';
+    const news=node('a','官方公告 · DMIT NEWS ↗');news.href='https://dmit.news/';news.rel='noreferrer';news.target='_blank';
+    const diag=node('button','检测数据源','ghost');diag.type='button';
+    diag.onclick=async()=>{
+      diag.disabled=true;
+      try{
+        notify('正在检测 DMIT 各数据源与官网可达性…');
+        const out=await api('dmit_diagnose');
+        for(const i of ['editor','binding','pass','importForm'])$(i).hidden=true;
+        $('title').textContent='DMIT 数据源实时检测';$('result').textContent=out.message;modal.showModal()
+      }catch(err){notify(err.message)}finally{diag.disabled=false}
+    };
+    bar.append(link,news,diag);
+  }
+  $('query').placeholder=isPPF?'搜索型号、配置或线路':'搜索型号、线路或 PID';
+  for(const k of ['region','network']){
+    const opts=isPPF?[['',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?p.tags[0]+' '+p.region:p.network==='SCRAP'?'边角料':p.network])).entries()].sort()]:originalOptions[k];
+    optionsFor(k,opts)
+  }
+  $('navBot').textContent=state.bot||'未绑定';
+  $('dmEdit').textContent=s?'编辑规则':'添加监控';
+  $('stockInfo').textContent=!s?'尚未配置 '+brand+'。':s.enabled===false?'已暂停 · 在站点与规则中启用':(failed?'库存可能过期 · '+info+' · ':'')+'每 '+s.interval+' 秒校准 · '+(rows.length?'最近校准 '+(stream?.checked||'—')+' · 关注 '+tracked+' / '+rows.length+' · 其中 '+live+' 个显示有货':info||'等待读取');
+  const q=$('query').value.trim().toLowerCase(),region=$('region').value,network=$('network').value,filter=$('availability').value;
+  const list=rows.filter(p=>(!network||p.network===network)&&(!region||p.region===region||p.title.toUpperCase().startsWith(region+'.'))&&
+    (!filter||(filter==='tracked'?!p.reason:filter==='ignored'?!!p.reason:!p.stale&&p.available===(filter==='yes')))&&
+    (p.title+' '+p.body+' '+p.specs+' '+p.network+' '+(p.pid||p.id)).toLowerCase().includes(q)).sort((a,b)=>Number(b.available)-Number(a.available)||a.title.localeCompare(b.title));
+  const items=list.slice(0,view===0?8:undefined).map(p=>{
+    const line=node('div','','plan'),meta=node('div'),a=node(p.link?'a':'strong',p.title+(p.link?' ↗':''));
+    if(p.link){a.href=p.link;a.target='_blank';a.rel='noopener noreferrer'}
+    const code=isPPF?p.pid:p.id;meta.append(a);
+    const tags=node('div','','chips');for(const t of p.tags||[])tags.append(node('span',t));meta.append(tags);
+    const detail=isPPF?'PID '+code+' · '+p.source+' · '+(p.link?'官网筛选 · '+p.region+(p.network==='SCRAP'?'':' → '+p.network):'暂无官方链接'):'PID '+code+' · '+p.mapping;
+    if(isPPF||view!==0)meta.append(node('small',detail));else meta.title=detail;
+    if(!isPPF&&p.source==='DMIT 中文网'&&view===0)meta.append(node('small',p.source));
+    if(p.reason)meta.append(node('small','已排除 · '+p.reason));
+    if(p.cross_note)meta.append(node('small',p.cross_note,'diff-note'));
+    const spec=node('div',p.specs,'spec'),price=node('div',p.price+(p.qty_text?' · '+p.qty_text:''),'price');
+    spec.append(node('small',p.traffic));price.append(node('small',(p.checked||'时间未知')+(p.last_change?' · 变动 '+p.last_change:'')));
+    line.append(meta,spec,price,node('span',p.stale?'待核实':p.available?'有货':'缺货','tag'+(p.available&&!p.stale?'':' off')));
+    return line
+  });
+  const stockBox=$('stockList'),stockPos=stockBox.scrollTop;
+  stockBox.replaceChildren(...items);
+  if(!items.length)stockBox.append(node('p',rows.length?'没有符合当前筛选的套餐':'暂无库存数据，请检查监控状态与运行日志。','hint'));
+  stockBox.scrollTop=stockPos;
+  $('filterCount').textContent='筛选结果 '+list.length+' / '+rows.length+' 个 · '+(s&&modeOf(s)==='custom'?'自定义提醒':'全部提醒');
+  $('more').textContent='查看套餐列表（'+list.length+'） →';
 }
 for(const id of stockFilters)$(id).oninput=renderStock;
 on('clearStock',()=>{for(const id of stockFilters)$(id).value='';renderStock()});
-let pausedLogs=null;
 [...$('numbers').children].forEach((card,i)=>{
- card.tabIndex=0;card.setAttribute('role','button');card.onclick=()=>navigate([4,1,2,3][i]);
- card.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();card.click()}}
+  card.tabIndex=0;card.setAttribute('role','button');card.onclick=()=>navigate([4,1,2,3][i]);
+  card.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();card.click()}}
 });
 on('snapshot',async()=>{
- const s=shop();if(!s||!state.active.includes(s.id))return;
- const out=await api('snapshot',{id:s.id});notify(s.name+' · '+out.message);await refresh()
+  const s=shop();if(!s||!(state.active||[]).includes(s.id))return;
+  const out=await api('snapshot',{id:s.id});notify(s.name+' · '+out.message);await refresh()
 });
-function renderLogs(){
- const list=pausedLogs||state.events||[],host=$('logs'),site=$('logSite'),kind=$('logKind').value,q=$('logSearch').value.trim().toLowerCase();
- const old=site.value,sites=[...new Set(list.map(x=>x[1]))];
- site.replaceChildren(new Option('全部站点',''),...sites.map(x=>new Option(x,x)));if(sites.includes(old))site.value=old;
- const shown=list.filter(x=>(!site.value||site.value===x[1])&&(!kind||kind===x[2])&&x.join(' ').toLowerCase().includes(q));
- $('logCount').textContent=(pausedLogs?'已暂停 · ':'')+list.length+' / 200';
- $('logSummary').textContent='显示 '+shown.length+' 条   ·   发送 '+shown.filter(x=>x[2]==='发送').length+' 条   ·   异常 '+shown.filter(x=>x[2]==='异常').length+' 条   ·   点击展开详情';
- const opened=new Set([...host.querySelectorAll('details[open]')].map(d=>d.logKey));
- const pos=host.scrollTop;
- host.replaceChildren(...shown.map(([when,name,type,msg,info])=>{
-  const entry=node('details','','logEntry'),head=node('summary');
-  entry.dataset.kind=type;entry.logKey=[when,name,type,msg,info].join('|');entry.open=opened.has(entry.logKey);
-  head.append(node('time',when),node('b',name),node('em',type),node('span',msg));
-  entry.append(head,node('pre',info||[when,name,msg].join(' · ')));return entry
- }));
- if(!shown.length)host.append(node('p',list.length?'没有符合条件的记录':'等待第一条运行记录','muted'));
- host.scrollTop=pos
+
+function renderSettings(){
+  const formEl=$('settingsForm'),vals=state.settings||{},meta=state.settings_meta||{};
+  $('settingsHint').textContent=state.env_override
+    ?'当前已启用 PF_ENV_OVERRIDE=true：设置了环境变量的项目处于锁定状态，其余项目仍可在线修改。'
+    :'默认优先级：Web 配置 > 环境变量 > 默认值。若需强制锁定环境变量，请设置 PF_ENV_OVERRIDE=true。';
+  formEl.replaceChildren(...SETTINGS_GROUPS.map(g=>{
+    const wrap=node('div','','settings-group');wrap.append(node('h3',g.title));
+    const grid=node('div','','settings-grid');
+    for(const item of g.items){
+      const m=meta[item.key]||{},[srcText,srcCls]=SRC_LABEL[m.source]||['默认','def'];
+      const locked=m.source==='env_locked';
+      const box=node('div','','sfield'+(item.type==='bool'?' sfield-check':''));
+      if(item.type==='bool'){
+        const lab=node('label'),chk=node('input');chk.type='checkbox';chk.name=item.key;chk.checked=!!vals[item.key];chk.disabled=locked;
+        lab.append(chk,document.createTextNode(item.label));
+        const tags=node('div','','sfield-meta');tags.append(node('span',m.env||'','pill env'),node('span',srcText,'pill '+srcCls));
+        box.append(lab,tags);
+      }else{
+        const head=node('div','','sfield-head');
+        const tags=node('div','','sfield-meta');tags.append(node('span',srcText,'pill '+srcCls));
+        head.append(node('b',item.label),tags);
+        const inp=node('input');inp.name=item.key;inp.type=item.type;inp.value=vals[item.key]??'';inp.disabled=locked;
+        if(item.step)inp.step=item.step;
+        if(m.min!==null&&m.min!==undefined)inp.min=m.min;
+        if(m.max!==null&&m.max!==undefined)inp.max=m.max;
+        box.append(head,inp,node('span',m.env||'','pill env'));
+      }
+      grid.append(box);
+    }
+    wrap.append(grid);return wrap
+  }));
+  $('envSnippetPre').textContent=state.env_snippet||'';
 }
+on('saveSettingsBtn',async()=>{
+  const patch={},meta=state.settings_meta||{};
+  for(const g of SETTINGS_GROUPS){
+    for(const item of g.items){
+      const inp=$('settingsForm').elements[item.key];
+      if(!inp||inp.disabled)continue;
+      if(item.type==='bool')patch[item.key]=inp.checked;
+      else if(item.type==='number')patch[item.key]=Number(inp.value);
+      else patch[item.key]=inp.value.trim();
+    }
+  }
+  const out=await api('settings_save',{settings:patch});
+  notify(out.message);await refresh();renderSettings()
+});
+on('resetSettings',async()=>{
+  if(!confirm('确定清除 Web 端系统设置，恢复为环境变量 / 默认值？'))return;
+  const out=await api('settings_reset');notify(out.message);await refresh();renderSettings()
+});
+on('toggleSnippet',()=>{$('envSnippetBox').hidden=!$('envSnippetBox').hidden});
+on('copySnippet',async()=>{
+  await navigator.clipboard.writeText($('envSnippetPre').textContent);notify('已复制 Docker Compose 环境变量模板')
+});
+
+function renderTelegram(){
+  const info=state.bot_info||{bound:!!state.bot,name:state.bot||'',chat_id:'',from_env:false};
+  $('channel').textContent=info.bound?'已连接 '+info.name:'尚未绑定 · 绑定后自动开始监控';
+  $('tgState').textContent=info.bound?'已连接':'未绑定';
+  $('tgName').textContent=info.bound?info.name:'—';
+  $('tgChat').textContent=info.bound?(info.chat_id||'—'):'—';
+  $('tgSource').textContent=info.bound?(info.from_env?'环境变量 (PF_TG_*)':'Web 控制台绑定'):'—';
+  $('test').disabled=!info.bound;$('pair').textContent=info.bound?'重新绑定':'绑定机器人';
+}
+
+function renderLogs(){
+  const list=pausedLogs||state.events||[],host=$('logs'),siteSel=$('logSite'),kind=$('logKind').value,q=$('logSearch').value.trim().toLowerCase();
+  const limit=state.settings?.log_limit||200;
+  $('logHint').textContent=`北京时间 · 每 ${currentRefreshSec} 秒刷新 · 仅存内存，每满 ${limit} 条自动清空上一批`;
+  const old=siteSel.value,sites=[...new Set(list.map(x=>x[1]))];
+  siteSel.replaceChildren(new Option('全部站点',''),...sites.map(x=>new Option(x,x)));if(sites.includes(old))siteSel.value=old;
+  const shown=list.filter(x=>(!siteSel.value||siteSel.value===x[1])&&(!kind||kind===x[2])&&x.join(' ').toLowerCase().includes(q));
+  $('logCount').textContent=(pausedLogs?'已暂停 · ':'')+list.length+' / '+limit;
+  $('logSummary').textContent='显示 '+shown.length+' 条 · 发送 '+shown.filter(x=>x[2]==='发送').length+' 条 · 异常 '+shown.filter(x=>x[2]==='异常').length+' 条 · 点击展开详情';
+  const opened=new Set([...host.querySelectorAll('details[open]')].map(d=>d.logKey)),pos=host.scrollTop;
+  host.replaceChildren(...shown.map(([when,name,type,msg,info])=>{
+    const entry=node('details','','logEntry'),head=node('summary');
+    entry.dataset.kind=type;entry.logKey=[when,name,type,msg,info].join('|');entry.open=opened.has(entry.logKey);
+    head.append(node('time',when),node('b',name),node('em',type),node('span',msg));
+    entry.append(head,node('pre',info||[when,name,msg].join(' · ')));return entry
+  }));
+  if(!shown.length)host.append(node('p',list.length?'没有符合条件的记录':'等待第一条运行记录','muted'));
+  host.scrollTop=pos
+}
+let pausedLogs=null;
 for(const id of ['logSite','logKind','logSearch'])$(id).oninput=renderLogs;
 on('pauseLogs',()=>{pausedLogs=pausedLogs?null:state.events;$('pauseLogs').textContent=pausedLogs?'恢复刷新':'暂停刷新';renderLogs()});
+
+function scheduleRefresh(sec){
+  sec=Math.max(5,Math.min(120,Number(sec)||10));
+  if(refreshTimer&&currentRefreshSec===sec)return;
+  currentRefreshSec=sec;if(refreshTimer)clearInterval(refreshTimer);
+  refreshTimer=setInterval(()=>{if(state.sites&&!modal.open)refresh().catch(e=>notify(e.message))},sec*1000);
+}
 async function refresh(){
-try{state=await api('status')}catch(e){$('clock').textContent='连接中断，等待重试';$('clock').classList.add('error');throw e}let logged=!!state.sites;document.body.classList.toggle('signed',logged);
-$('home').hidden=$('account').hidden=!logged;$('access').hidden=logged;
-if(!logged){$('recentList').replaceChildren();$('stockList').replaceChildren();$('posts').replaceChildren();$('cards').replaceChildren();pausedLogs=null;$('logs').replaceChildren();$('pauseLogs').textContent='暂停刷新';modal.close();$('greeting').textContent=state.setup?'首次使用 · 设置管理密码':'管理员登录';$('again').hidden=!state.setup;return}
-$('channel').textContent=state.bot||'尚未绑定 · 绑定后自动开始监控';$('test').disabled=!state.bot;$('pair').textContent=state.bot?'重新绑定':'绑定机器人';
-metric('count',state.active.length,state.sites.length);recent();$('clock').classList.remove('error');renderPosts();renderStock();$('clock').textContent='每 10 秒刷新　·　北京时间 '+new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai'});$('cards').replaceChildren();
-for(const s of state.sites){
-const row=node('div','','row site'),left=node('div'),right=node('div','','row'),enabled=s.enabled!==false;
-const active=state.active.includes(s.id)&&enabled;
-left.append(node('strong',s.name),node('span',!enabled?'已暂停':!state.bot?'等待绑定':active?'运行中':'准备中','tag'+(active?'':' off')),node('div',modes[modeOf(s)]+(state.streams?.[s.id]?(s.type==='ppf'?' · 备用 SSE ':' · SSE ')+state.streams[s.id].status+(s.type==='ppf'?' · 官方检查':' · 校准'):'')+' · 每 '+s.interval+' 秒','muted'),node('small',(state.stats[s.id]||[]).join(' ')));
-for(const [t,f] of [['编辑规则',()=>edit(s)],[enabled?'暂停':'启用',()=>save({...s,enabled:!enabled},s.id)],['移除',async()=>{if(confirm('移除站点「'+s.name+'」？该站点待发消息将停止推送。')){await api('remove',{id:s.id});await refresh()}}]]){
-let b=node('button',t,t==='移除'?'red':'light');b.onclick=async()=>{try{await f()}catch(e){notify(e.message)}};right.append(b)}
-row.append(left,right);$('cards').append(row)}
-if(!pausedLogs)renderLogs()}
-async function save(s,id){let out=await api('save',{id,site:s});modal.close();notify(out.message);await refresh()}
+  try{state=await api('status')}catch(e){$('clock').textContent='连接中断，等待重试';$('clock').classList.add('error');throw e}
+  const logged=!!state.sites;document.body.classList.toggle('signed',logged);
+  $('home').hidden=$('account').hidden=!logged;$('access').hidden=logged;
+  if(!logged){
+    $('recentList').replaceChildren();$('stockList').replaceChildren();$('posts').replaceChildren();$('cards').replaceChildren();
+    pausedLogs=null;$('logs').replaceChildren();$('pauseLogs').textContent='暂停刷新';modal.close();
+    $('greeting').textContent=state.setup?'首次使用 · 设置管理密码':'管理员登录';$('again').hidden=!state.setup;return
+  }
+  scheduleRefresh(state.settings?.panel_refresh||10);
+  renderTelegram();metric('count',(state.active||[]).length,state.sites.length);recent();
+  $('clock').classList.remove('error');
+  $('clock').textContent='每 '+currentRefreshSec+' 秒刷新 · 北京时间 '+new Date().toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai'});
+  renderPosts();renderStock();
+  $('cards').replaceChildren();
+  for(const s of state.sites){
+    const row=node('div','','row site'),left=node('div'),right=node('div','','row-start'),enabled=s.enabled!==false;
+    const active=(state.active||[]).includes(s.id)&&enabled;
+    left.append(node('strong',s.name),node('span',!enabled?'已暂停':!state.bot?'等待绑定':active?'运行中':'准备中','tag'+(active?'':' off')),
+      node('div',modes[modeOf(s)]+(state.streams?.[s.id]?(s.type==='ppf'?' · 备用 SSE ':' · SSE ')+state.streams[s.id].status+(s.type==='ppf'?' · 官方检查':' · 校准'):'')+' · 每 '+s.interval+' 秒','muted'),
+      node('small',(state.stats[s.id]||[]).join(' ')));
+    for(const [t,f] of [['编辑规则',()=>edit(s)],[enabled?'暂停':'启用',()=>save({...s,enabled:!enabled},s.id)],['移除',async()=>{if(confirm('移除站点「'+s.name+'」？该站点待发消息将停止推送。')){await api('remove',{id:s.id});await refresh()}}]]){
+      const b=node('button',t,t==='移除'?'red':'light');b.onclick=async()=>{try{await f()}catch(e){notify(e.message)}};right.append(b)
+    }
+    row.append(left,right);$('cards').append(row)
+  }
+  if(view===6&&!modal.open&&document.activeElement?.form?.id!=='settingsForm')renderSettings();
+  if(!pausedLogs)renderLogs()
+}
+
+async function save(s,id){const out=await api('save',{id,site:s});modal.close();notify(out.message);await refresh()}
 on('login',async()=>{if(state.setup&&$('pwd').value!==$('repeat').value)throw Error('两次密码不一致');await api('login',{first:!!state.setup,password:$('pwd').value});$('login').reset();await refresh()});
-on('exit',async()=>{await api('logout');location.reload()});on('close',()=>modal.close());on('add',()=>edit({}));el.type.onchange=fields;
-on('editor',()=>save(site(),editing));on('preview',async()=>{if(form.reportValidity()){notify('正在检查…');const draft=site(),out=await api('preview',{site:draft});if(modal.open&&!form.hidden&&JSON.stringify(draft)===JSON.stringify(site()))notify(out.message)}});
-on('change',()=>openForm('pass','修改管理密码'));on('pass',async()=>{await api('password',{old:$('old').value,password:$('fresh').value});modal.close();notify('密码已更新')});
-on('test',async()=>notify((await api('test')).message));on('pair',()=>openForm('binding','绑定 Telegram'));
-on('binding',async()=>{notify('正在验证机器人…');let out=await api('pair',{token:$('token').value});$('token').value='';$('deep').href=out.link;$('step').hidden=false;notify('在 Telegram 点击「开始」后不会立即收到回复，请回来点击「确认绑定并测试」。')});
-on('confirm',async()=>{notify('正在检查私聊并发送测试…');let out=await api('confirm');modal.close();notify(out.message);await refresh()});
-modal.onclose=()=>{$('binding').reset();$('pass').reset();$('deep').removeAttribute('href')};
-refresh().catch(e=>notify(e.message));setInterval(()=>{if(state.sites&&!modal.open)refresh().catch(e=>notify(e.message))},10000);
+on('exit',async()=>{await api('logout');location.reload()});
+on('close',()=>modal.close());on('add',()=>edit({}));
+on('editor',()=>save(site(),editing));
+on('preview',async()=>{if(form.reportValidity()){notify('正在检查…');const draft=site(),out=await api('preview',{site:draft});if(modal.open&&!form.hidden&&JSON.stringify(draft)===JSON.stringify(site()))notify(out.message)}});
+on('change',()=>openForm('pass','修改管理密码'));
+on('pass',async()=>{await api('password',{old:$('old').value,password:$('fresh').value});modal.close();notify('密码已更新')});
+on('test',async()=>notify((await api('test')).message));
+function switchPairTab(direct){
+  $('tabPairLink').setAttribute('aria-pressed',String(!direct));
+  $('tabPairDirect').setAttribute('aria-pressed',String(direct));
+  $('pairLinkForm').hidden=direct;$('pairDirectForm').hidden=!direct;$('result').textContent=''
+}
+on('tabPairLink',()=>switchPairTab(false));on('tabPairDirect',()=>switchPairTab(true));
+on('pair',()=>{switchPairTab(false);openForm('binding','绑定 Telegram')});
+on('pairLinkForm',async()=>{notify('正在验证机器人…');const out=await api('pair',{token:$('token').value});$('token').value='';$('deep').href=out.link;$('step').hidden=false;notify('在 Telegram 点击「开始」后，再回来点击「确认绑定并测试」。')});
+on('confirm',async()=>{notify('正在检查私聊并发送测试…');const out=await api('confirm');modal.close();notify(out.message);await refresh()});
+on('pairDirectForm',async()=>{notify('正在验证并发送测试…');const out=await api('pair_direct',{token:$('directToken').value,chat_id:$('directChatId').value});modal.close();notify(out.message);await refresh()});
+on('exportSites',()=>{
+  const text=JSON.stringify(state.sites||[],null,2);
+  const blob=new Blob([text],{type:'application/json'});const a=node('a');a.href=URL.createObjectURL(blob);a.download='pathfinder-sites.json';a.click();URL.revokeObjectURL(a.href);notify('已导出站点配置 JSON')
+});
+on('importSites',()=>{openForm('importForm','导入站点 JSON');$('importJson').value=JSON.stringify(state.sites||[],null,2)});
+on('importCancel',()=>modal.close());
+on('importForm',async()=>{
+  let rows;try{rows=JSON.parse($('importJson').value)}catch{throw Error('JSON 格式不正确')}
+  const out=await api('sites_import',{sites:rows});modal.close();notify(out.message);await refresh()
+});
+modal.onclose=()=>{$('pairLinkForm').reset();$('pairDirectForm').reset();$('pass').reset();$('deep').removeAttribute('href')};
+refresh().catch(e=>notify(e.message));scheduleRefresh(10);
 </script></html>

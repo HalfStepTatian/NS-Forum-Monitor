@@ -24,6 +24,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 RSS = "https://rss.nodeseek.com/"
+DEFAULT_TIMEOUT = 18
+SEND_INTERVAL = 1.2
+
+
 class Problem(Exception):
     def __init__(self, msg, retry=0, status=0):
         super().__init__(msg)
@@ -31,7 +35,9 @@ class Problem(Exception):
         self.status = status
 
 
-def request(url, data=None, *, timeout=18):
+def request(url, data=None, *, timeout=None):
+    if timeout is None:
+        timeout = DEFAULT_TIMEOUT
     req = urllib.request.Request(url, headers={"User-Agent": "NSWatch/1.0 RSS reader", "Accept-Encoding": "gzip"})
     if data is not None:
         req.add_header("Content-Type", "application/json")

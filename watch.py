@@ -2,6 +2,7 @@
 import datetime as dt
 import hashlib
 import ipaddress
+import os
 import re
 import sys
 import threading
@@ -14,11 +15,13 @@ import core as c
 import labels
 
 DMIT = "https://stock.qixi.me/"
+DMIT_BACKUP_URL = DMIT + "api/state"
 PPF = "https://stockping.meowvps.com/v1/products?merchant=ppf"
-DATA = Path("/data")
+DATA = Path(os.environ.get("PF_DATA_DIR", "/data"))
 AUTH = DATA / "bot.json"
 TZ = dt.timezone(dt.timedelta(hours=8))
 MAX_PENDING = 100
+ALLOW_PRIVATE_URLS = False
 lock = threading.Lock()
 next_send = 0
 
@@ -31,6 +34,8 @@ def url_ok(url):
     u = urlsplit(url)
     if not (u.scheme in ("http", "https") and u.hostname and not u.username and len(url) <= 700):
         return False
+    if ALLOW_PRIVATE_URLS:
+        return True
     host = u.hostname.lower().rstrip(".")
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         return False
@@ -57,7 +62,7 @@ def sites(config=None):
         if s["type"] == "nodeseek":
             s["url"] = c.RSS
         if s["type"] in ("dmit","ppf"):
-            s["url"] = PPF if s["type"]=="ppf" else DMIT + "api/state"
+            s["url"] = PPF if s["type"]=="ppf" else DMIT_BACKUP_URL
             labels.validate(s)
             if any(x["type"] == s["type"] for x in active):
                 raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")

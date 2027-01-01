@@ -171,24 +171,38 @@ def problem(exc):
 def deliver(s,stop,state,path,retry,failures):
     global send_after
     if state.get("pending") and time.monotonic() >= retry:
-        try:
-            auth = bots.resolve_bot(root, s.get("bot_id", ""), legacy_path=BOT)
-        except Exception as exc:
-            log(s, f"推送失败 · {problem(exc)}", "异常")
-            return time.monotonic() + 30, failures + 1
-        bid = auth["id"]
+        head = state["pending"][0]
+        if isinstance(head, dict):
+            msg = str(head.get("text") or "")
+            rem_ids = list(head.get("targets") or [])
+            store_items = {b["id"]: b for b in bots.load_store(root, legacy_path=BOT)["items"]}
+            targets = [store_items[bid] for bid in rem_ids if bid in store_items]
+        else:
+            msg = str(head)
+            targets = bots.resolve_targets(root, s, legacy_path=BOT)
+        if not targets:
+            state["pending"].pop(0)
+            c.put(path, state)
+            log(s, "当前无机器人订阅该站点，已跳过推送", "库存", msg)
+            return 0, 0
+        rem_ids = [b["id"] for b in targets]
         with outbox:
-            next_at = max(send_after, send_after_map.get(bid, 0))
-            if not stop.is_set() and time.monotonic() >= next_at:
+            if stop.is_set():
+                return retry, failures
+            sent_any = False
+            for idx, auth in enumerate(list(targets)):
+                bid = auth["id"]
+                next_at = max(send_after, send_after_map.get(bid, 0))
+                if time.monotonic() < next_at:
+                    continue
                 try:
-                    msg = state["pending"][0]
                     c.send(auth, msg)
                 except Exception as exc:
                     if getattr(exc, "status", 0) == 400:
+                        rem_ids = [x for x in rem_ids if x != bid]
                         failures = 0
                         retry = 0
-                        state["pending"].pop(0)
-                        c.put(path, state)
+                        sent_any = True
                         log(s, f"已跳过不可发送消息（HTTP 400 · {auth['label']}），防止阻塞队列", "异常", msg)
                     else:
                         failures += 1
@@ -198,9 +212,15 @@ def deliver(s,stop,state,path,retry,failures):
                 else:
                     failures = 0
                     send_after_map[bid] = time.monotonic() + SEND_INTERVAL
+                    rem_ids = [x for x in rem_ids if x != bid]
+                    sent_any = True
+                    log(s, f"Telegram [{auth['label']}] 已发送 · 剩余队列 {len(state['pending']) - (0 if rem_ids else 1)} 条","发送",msg)
+            if sent_any:
+                if rem_ids:
+                    state["pending"][0] = {"text": msg, "targets": rem_ids}
+                else:
                     state["pending"].pop(0)
-                    c.put(path, state)
-                    log(s, f"Telegram [{auth['label']}] 已发送 · 剩余 {len(state['pending'])} 条","发送",msg)
+                c.put(path, state)
     return retry,failures
 
 
@@ -487,10 +507,15 @@ def api(action, data, sid):
                 str(data.get("id") or ""),
                 label=data.get("label") if "label" in data else None,
                 set_default=bool(data.get("set_default")),
+                scope=data.get("scope") if "scope" in data else None,
+                sites=data.get("sites") if "sites" in data else None,
                 legacy_path=BOT,
             )
-            log(dict(id="telegram", name="Telegram"), f"已更新机器人「{updated['label']}」" + ("（设为默认）" if data.get("set_default") else ""), "设置")
-            return {"message": f"已更新机器人「{updated['label']}」", "bot": updated}
+            note = "（设为默认）" if data.get("set_default") else ""
+            if "scope" in data or "sites" in data:
+                note += "（订阅已更新）"
+            log(dict(id="telegram", name="Telegram"), f"已更新机器人「{updated['label']}」{note}", "设置")
+            return {"message": f"已更新机器人「{updated['label']}」{note}", "bot": updated}
         if action == "bot_remove":
             bid = str(data.get("id") or "")
             remaining = bots.remove(root, bid, legacy_path=BOT)
@@ -597,6 +622,8 @@ def api(action, data, sid):
                 label=str(data.get("label") or "").strip()[:40],
                 bot_id=str(data.get("bot_id") or "").strip(),
                 set_default=bool(data.get("set_default")),
+                scope=data.get("scope", "all"),
+                sites=data.get("sites") if isinstance(data.get("sites"), list) else [],
                 until=time.time()+300,
             )
         return {"link":f"https://t.me/{name}?start={code}"}
@@ -609,6 +636,10 @@ def api(action, data, sid):
         label = str(data.get("label") or "").strip()[:40]
         bot_id = str(data.get("bot_id") or "").strip()
         set_default = bool(data.get("set_default"))
+        scope = data.get("scope", "all")
+        sites = data.get("sites") if isinstance(data.get("sites"), list) else []
+        bots._norm_scope(scope)
+        bots._norm_sites(sites)
         name = c.tg(token, "getMe")["username"]
         auth = dict(token=token, chat_id=chat_id, name="@" + name, from_env=False)
         c.send(auth, f"✅ 探路者 · Telegram 绑定成功{('（' + label + '）') if label else '（直填模式）'}")
@@ -624,6 +655,8 @@ def api(action, data, sid):
                 chat_id=chat_id,
                 from_env=False,
                 set_default=set_default,
+                scope=scope,
+                sites=sites,
                 legacy_path=BOT,
             )
             pairing.clear()
@@ -648,6 +681,8 @@ def api(action, data, sid):
                         chat_id=chat["id"],
                         from_env=False,
                         set_default=bool(pair.get("set_default")),
+                        scope=pair.get("scope", "all"),
+                        sites=pair.get("sites", []),
                         legacy_path=BOT,
                     )
                     pairing.clear()

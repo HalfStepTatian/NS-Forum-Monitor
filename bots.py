@@ -18,6 +18,28 @@ def _store_path(root):
     return Path(root) / "bots.json"
 
 
+def _norm_scope(raw):
+    val = str(raw or "all").strip().lower()
+    if val not in ("all", "selected"):
+        raise c.Problem("订阅模式应为 all 或 selected")
+    return val
+
+
+def _norm_sites(raw):
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise c.Problem("订阅站点列表应为数组")
+    out = []
+    seen = set()
+    for x in raw:
+        sid = str(x or "").strip()
+        if ID_RE.fullmatch(sid) and sid not in seen:
+            seen.add(sid)
+            out.append(sid)
+    return out
+
+
 def _normalize_item(raw, index=1):
     if not isinstance(raw, dict):
         return None
@@ -32,6 +54,14 @@ def _normalize_item(raw, index=1):
         bid = f"bot_{index}"
     name = str(raw.get("name") or "").strip() or "已绑定机器人"
     label = str(raw.get("label") or "").strip()[:40] or f"{index}号机器人"
+    try:
+        scope = _norm_scope(raw.get("scope", "all"))
+    except c.Problem:
+        scope = "all"
+    try:
+        sites = _norm_sites(raw.get("sites"))
+    except c.Problem:
+        sites = []
     return {
         "id": bid,
         "label": label,
@@ -39,6 +69,8 @@ def _normalize_item(raw, index=1):
         "token": token,
         "chat_id": int(chat_raw),
         "from_env": bool(raw.get("from_env")),
+        "scope": scope,
+        "sites": sites,
     }
 
 
@@ -98,6 +130,8 @@ def save_store(root, store, legacy_path=None):
             "token": chosen["token"],
             "chat_id": chosen["chat_id"],
             "from_env": chosen["from_env"],
+            "scope": chosen.get("scope", "all"),
+            "sites": chosen.get("sites", []),
         })
     else:
         lp.unlink(missing_ok=True)
@@ -124,6 +158,38 @@ def resolve_bot(root, bot_id="", legacy_path=None):
     return items[0]
 
 
+def resolve_targets(root, site, legacy_path=None):
+    """Return ordered list of bots subscribed to receive notifications for `site`."""
+    store = load_store(root, legacy_path)
+    items = store["items"]
+    if not items:
+        return []
+    sid = str((site or {}).get("id") or "")
+    preferred_bid = str((site or {}).get("bot_id") or "")
+    explicit = []
+    seen = set()
+    for b in items:
+        if b.get("scope") == "selected" and sid and sid in (b.get("sites") or []):
+            explicit.append(b)
+            seen.add(b["id"])
+    if preferred_bid and preferred_bid not in seen:
+        pref = next((b for b in items if b["id"] == preferred_bid), None)
+        if pref and not (pref.get("scope") == "selected" and sid not in (pref.get("sites") or [])):
+            explicit.append(pref)
+            seen.add(pref["id"])
+    if explicit:
+        return explicit
+    # Fallback to default bot if it accepts unassigned sites, else first catch-all bot.
+    catch_all = [b for b in items if b.get("scope", "all") != "selected"]
+    if not catch_all:
+        return []
+    default_id = store["default"]
+    for b in catch_all:
+        if b["id"] == default_id:
+            return [b]
+    return [catch_all[0]]
+
+
 def public_list(root, legacy_path=None):
     store = load_store(root, legacy_path)
     default_id = store["default"]
@@ -135,12 +201,15 @@ def public_list(root, legacy_path=None):
             "chat_id": str(x["chat_id"]),
             "is_default": x["id"] == default_id,
             "from_env": bool(x.get("from_env")),
+            "scope": x.get("scope", "all"),
+            "sites": list(x.get("sites") or []),
         }
         for x in store["items"]
     ]
 
 
-def upsert(root, *, bot_id="", label="", name="", token="", chat_id=0, from_env=False, set_default=False, legacy_path=None):
+def upsert(root, *, bot_id="", label="", name="", token="", chat_id=0,
+           from_env=False, set_default=False, scope=None, sites=None, legacy_path=None):
     token = str(token or "").strip()
     if not token:
         raise c.Problem("Token 不能为空")
@@ -150,6 +219,8 @@ def upsert(root, *, bot_id="", label="", name="", token="", chat_id=0, from_env=
     store = load_store(root, legacy_path)
     items = list(store["items"])
     existing_idx = next((i for i, x in enumerate(items) if bot_id and x["id"] == bot_id), None)
+    clean_scope = _norm_scope(scope) if scope is not None else None
+    clean_sites = _norm_sites(sites) if sites is not None else None
     if existing_idx is not None:
         old = items[existing_idx]
         bid = old["id"]
@@ -161,6 +232,8 @@ def upsert(root, *, bot_id="", label="", name="", token="", chat_id=0, from_env=
             "token": token,
             "chat_id": int(chat_raw),
             "from_env": bool(from_env),
+            "scope": clean_scope if clean_scope is not None else old.get("scope", "all"),
+            "sites": clean_sites if clean_sites is not None else list(old.get("sites") or []),
         }
     else:
         used = {x["id"] for x in items}
@@ -178,13 +251,15 @@ def upsert(root, *, bot_id="", label="", name="", token="", chat_id=0, from_env=
             "token": token,
             "chat_id": int(chat_raw),
             "from_env": bool(from_env),
+            "scope": clean_scope if clean_scope is not None else "all",
+            "sites": clean_sites if clean_sites is not None else [],
         })
     default = bid if (set_default or not store["default"] or len(items) == 1) else store["default"]
     save_store(root, {"default": default, "items": items}, legacy_path)
     return next(x for x in public_list(root, legacy_path) if x["id"] == bid)
 
 
-def update_meta(root, bot_id, *, label=None, set_default=False, legacy_path=None):
+def update_meta(root, bot_id, *, label=None, set_default=False, scope=None, sites=None, legacy_path=None):
     store = load_store(root, legacy_path)
     items = list(store["items"])
     target = next((x for x in items if x["id"] == bot_id), None)
@@ -195,6 +270,10 @@ def update_meta(root, bot_id, *, label=None, set_default=False, legacy_path=None
         if not lbl:
             raise c.Problem("机器人别名不能为空")
         target["label"] = lbl
+    if scope is not None:
+        target["scope"] = _norm_scope(scope)
+    if sites is not None:
+        target["sites"] = _norm_sites(sites)
     default = bot_id if set_default else store["default"]
     save_store(root, {"default": default, "items": items}, legacy_path)
     return next(x for x in public_list(root, legacy_path) if x["id"] == bot_id)
@@ -243,6 +322,8 @@ def bootstrap_env(root, legacy_path=None):
                 "token": tok,
                 "chat_id": int(chat),
                 "from_env": True,
+                "scope": _norm_scope(entry.get("scope", "all")),
+                "sites": _norm_sites(entry.get("sites")),
             })
         save_store(root, {"default": items[0]["id"], "items": items}, legacy_path)
         return True
@@ -267,6 +348,8 @@ def bootstrap_env(root, legacy_path=None):
                 "token": env_token,
                 "chat_id": int(env_chat),
                 "from_env": True,
+                "scope": "all",
+                "sites": [],
             }],
         }, legacy_path)
         return True

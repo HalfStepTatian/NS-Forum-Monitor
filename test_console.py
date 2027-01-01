@@ -226,6 +226,49 @@ class ConsoleTests(unittest.TestCase):
                 dmit_site = next(s for s in app.configs() if s["type"] == "dmit")
                 self.assertEqual(dmit_site["bot_id"], "")
 
+    def test_bot_content_subscription_and_fanout_deliver(self):
+        tok1 = "111111:aaaaaaaaaaaaaaaaaaaaaaaa"
+        tok2 = "222222:bbbbbbbbbbbbbbbbbbbbbbbb"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(
+                app, root=root, ADMIN=root/"admin.json", BOT=root/"bot.json", CONFIG=root/"sites.json",
+                sessions={}, pairing={}, send_after=0, send_after_map={},
+                events=app.collections.deque(maxlen=200),
+            ):
+                sid = app.api("login", {"first": True, "password": "sub-filter-test-pass"}, "")["cookie"]
+                with patch.object(app.c, "tg", side_effect=[{"username": "b_ns"}, {"username": "b_stock"}]), \
+                     patch.object(app.c, "send"):
+                    b1 = app.api("pair_direct", {"token": tok1, "chat_id": "10", "label": "1号", "scope": "selected", "sites": ["ns"]}, sid)["bot"]
+                    b2 = app.api("pair_direct", {"token": tok2, "chat_id": "20", "label": "2号", "scope": "selected", "sites": ["dmit", "ppf"]}, sid)["bot"]
+                sent = []
+                with patch.object(app.c, "send", side_effect=lambda auth, msg: sent.append((auth["id"], msg))):
+                    app.deliver({"id": "dmit", "name": "DMIT"}, threading.Event(), {"pending": ["dmit-msg"]}, root/"s-dmit.json", 0, 0)
+                    # Same bot (b2) is throttled immediately after sending dmit-msg
+                    ppf_state = {"pending": ["ppf-msg"]}
+                    app.deliver({"id": "ppf", "name": "PPF"}, threading.Event(), ppf_state, root/"s-ppf.json", 0, 0)
+                    self.assertEqual(ppf_state["pending"], ["ppf-msg"])
+                    # Different bot (b1) is NOT blocked by b2's throttle
+                    app.deliver({"id": "ns", "name": "NS"}, threading.Event(), {"pending": ["ns-msg"]}, root/"s-ns.json", 0, 0)
+                    # After b2 cooldown expires, ppf-msg delivers cleanly
+                    app.send_after_map.pop(b2["id"], None)
+                    app.deliver({"id": "ppf", "name": "PPF"}, threading.Event(), ppf_state, root/"s-ppf.json", 0, 0)
+                    self.assertEqual(ppf_state["pending"], [])
+                    unsub = {"pending": ["news-msg"]}
+                    app.deliver({"id": "dmit-news", "name": "News"}, threading.Event(), unsub, root/"s-news.json", 0, 0)
+                    self.assertEqual(unsub["pending"], [])
+                self.assertEqual(sent, [(b2["id"], "dmit-msg"), (b1["id"], "ns-msg"), (b2["id"], "ppf-msg")])
+
+                # Fan-out to both bots when both subscribe to dmit
+                app.api("bot_update", {"id": b1["id"], "scope": "selected", "sites": ["ns", "dmit"]}, sid)
+                sent.clear()
+                app.send_after_map.clear()
+                fan = {"pending": ["fanout"]}
+                with patch.object(app.c, "send", side_effect=lambda auth, msg: sent.append((auth["id"], msg))):
+                    app.deliver({"id": "dmit", "name": "DMIT"}, threading.Event(), fan, root/"s-fan.json", 0, 0)
+                self.assertEqual(fan["pending"], [])
+                self.assertEqual(sent, [(b1["id"], "fanout"), (b2["id"], "fanout")])
+
 
 if __name__=="__main__":
     unittest.main()

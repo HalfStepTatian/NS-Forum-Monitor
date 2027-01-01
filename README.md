@@ -83,7 +83,7 @@ ssh -N -L 127.0.0.1:8179:127.0.0.1:8179 user@vps.example.com
 | `PF_NODESEEK_RSS` | `https://rss.nodeseek.com/` | NodeSeek RSS | NodeSeek 订阅地址 |
 | `PF_DATA_DIR` / `PF_HOST` / `PF_PORT` | `/data` / `0.0.0.0` / `8179` | — | 部署路径与监听地址/端口 |
 
-Telegram 绑定同时支持 **多机器人管理与按站点路由**（例如 NodeSeek 走 1 号机器人，DMIT / PPF 走 2 号机器人，各自独立限流）、**私聊链接配对** 与 **直填 Token & Chat ID**，也可通过 `PF_BOTS_JSON` 环境变量一次性初始化多个机器人。
+Telegram 绑定同时支持 **多机器人管理与按内容精准订阅**（每个机器人可独立设为「只接收选中的内容」，例如 2 号补货机器人只勾 `DMIT 补货` + `PPF 补货`，1 号机器人只勾 `NodeSeek`；支持多机器人同时订阅同一站点且各自独立限流）、**私聊链接配对** 与 **直填 Token & Chat ID**，也可通过 `PF_BOTS_JSON` 环境变量一次性初始化多个机器人。新建机器人只需在 Telegram 向 `@BotFather` 发送 `/newbot` 获取 Token，再到控制台点击「＋ 添加补货专用机器人」粘贴即可。
 
 NodeSeek 支持官网全部 13 个版块（日常、技术、情报、测评、交易、拼车、推广、生活、Dev、贴图、曝光、内版、沙盒）的可视化多选过滤与中英文别名兼容。
 

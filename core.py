@@ -95,12 +95,41 @@ def send(auth, message):
         message += suffix
         truncated = True
     lines = message.splitlines()
-    if (not truncated and len(lines)>=3 and lines[0]=="🧭 探路者 · PPF 补货提醒" and
-            re.fullmatch(r"https://www[.]ppflight[.]com/buy[?]locale=zh_CN#:~:text=[a-zA-Z0-9%_-]+",lines[-1])):
-        # Telegram offsets count UTF-16 code units, including the compass emoji.
-        options["entities"]=[dict(type="text_link",url=lines[-1],
-            offset=len((lines[0]+"\n").encode("utf-16-le"))//2,
-            length=len(lines[1].encode("utf-16-le"))//2)]
+    buy_m = re.search(r"✅\s*直接买：(https://[^\s]+)", message)
+    lg_m = re.search(r"测试：(https://[^\s]+)", message)
+    is_restock = bool(lines and ("补货通知" in lines[0] or "补货提醒" in lines[0]))
+    buy_url = buy_m.group(1) if buy_m else (lines[-1].strip() if is_restock and lines[-1].strip().startswith("https://") else "")
+    if not truncated and buy_url and "www.ppflight.com/buy?locale=zh_CN#:~:text=" in buy_url:
+        model_line = ""
+        for ln in lines[1:]:
+            if " - " in ln and ("PPF" in ln or "US." in ln or "SG." in ln):
+                model_line = ln.split(" - ", 1)[1].strip()
+                break
+        if not model_line and len(lines) >= 2:
+            model_line = lines[1].strip()
+        target_name = model_line.lstrip("🇺🇸🇭🇰🇯🇵🇸🇬🇩🇪🇳🇱🇬🇧🇰🇷🇹🇼🇨🇦🇦🇺🇫🇷🌐 ").split(" · PID ")[0].strip()
+        pos = message.find(target_name) if target_name else -1
+        if pos >= 0:
+            options["entities"] = [dict(
+                type="text_link",
+                url=buy_url,
+                offset=len(message[:pos].encode("utf-16-le")) // 2,
+                length=len(target_name.encode("utf-16-le")) // 2,
+            )]
+    if is_restock and buy_url:
+        label_src = ""
+        for ln in lines[1:]:
+            if " - " in ln and any(ch in ln for ch in "🇺🇸🇭🇰🇯🇵🇸🇬🇩🇪🇳🇱🇬🇧🇰🇷🇹🇼🇨🇦🇦🇺🇫🇷🌐"):
+                label_src = ln.split(" - ", 1)[1].strip()
+                break
+        if not label_src and len(lines) >= 2:
+            label_src = lines[1].strip()
+        clean_label = re.sub(r"\s*·\s*PID\s+\S+", "", label_src).strip()
+        clean_label = clean_label.lstrip("🇺🇸🇭🇰🇯🇵🇸🇬🇩🇪🇳🇱🇬🇧🇰🇷🇹🇼🇨🇦🇦🇺🇫🇷🌐 ").strip()[:36]
+        row = [{"text": f"🔥 {clean_label or '立即购买'}", "url": buy_url}]
+        if lg_m:
+            row.append({"text": "🌐 线路测速", "url": lg_m.group(1)})
+        options["reply_markup"] = {"inline_keyboard": [row]}
     tg(auth["token"], "sendMessage", chat_id=auth["chat_id"], text=message,
        link_preview_options={"is_disabled": True}, **options)
 

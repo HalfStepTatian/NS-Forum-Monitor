@@ -281,3 +281,29 @@ class EnhancedDMITTests(unittest.TestCase):
             feed.listen()
         self.assertTrue(closed.is_set())
         self.assertFalse(any(item[0]=='offline' for item in feed.queue.queue))
+
+    def test_generic_stockping_merchant_vps_and_bwh(self):
+        now_iso = sp.dt.datetime.now(sp.w.TZ).isoformat()
+        vps_site = dict(id='vps', name='V.PS 补货', type='stockping', merchant='vps', mode='all', interval=120, include=[], exclude=[])
+        prod = dict(
+            id='vps:250', merchant='vps', merchant_name='V.PS', line='fra-premium',
+            name='Frankfurt EPYC Flux', status='in_stock', in_stock=True, stock_qty=5, unlimited=False,
+            spec=dict(cpu=2, ram_mb=4096, disk_gb=40, port_mbps=1000, traffic_gb=500, traffic_unlimited=False),
+            spec_text='2C4G40GB 1Gbps@500GB/月', price=dict(text='€15.95/月'),
+            url='https://vps.hosting/index.php?/cart/fra/&action=add&id=250',
+            last_change=now_iso, last_checked=now_iso,
+        )
+        rows = sp.normalize(vps_site, [prod])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['id'], '250')
+        self.assertEqual(rows[0]['merchant_name'], 'V.PS')
+        self.assertEqual(rows[0]['qty_text'], '余量 5')
+        with patch.object(sp.c, 'request', return_value=json.dumps(dict(count=1, products=[prod]))):
+            cat, source, warn = sp.catalog(vps_site)
+        self.assertEqual(source, 'StockPing')
+        self.assertEqual(warn, '')
+        self.assertEqual(len(cat), 1)
+        ev = dict(seq=99, type='restock', id='vps:250', merchant='vps', ts=now_iso, product=prod)
+        p = sp.plan_for(vps_site, ev)
+        self.assertTrue(p['available'])
+        self.assertEqual(p['id'], '250')

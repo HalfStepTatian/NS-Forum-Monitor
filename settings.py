@@ -19,6 +19,7 @@ SPEC = [
     ("dmit_news_rss", "PF_DMIT_NEWS_RSS", "url", "https://dmit.news/feed.xml", None, None),
     ("ppf_official_url", "PF_PPF_OFFICIAL_URL", "url", "https://www.ppflight.com/api/public/v1/stock", None, None),
     ("nodeseek_rss", "PF_NODESEEK_RSS", "url", "https://rss.nodeseek.com/", None, None),
+    ("notify_style", "PF_NOTIFY_STYLE", "choice", "card", ("card", "detail"), None),
 ]
 
 SPEC_BY_KEY = {item[0]: item for item in SPEC}
@@ -71,6 +72,11 @@ def validate_value(key, val):
             raise c.Problem(f"{env_name} 应为有效的 http/https 地址")
         if key == "dmit_stockping_base" and not s.endswith("/"):
             s += "/"
+        return s
+    if kind == "choice":
+        s = str(val or "").strip().lower()
+        if s not in lo:
+            raise c.Problem(f"{env_name} 应为 {' / '.join(lo)}")
         return s
     raise c.Problem("不支持的配置类型：" + kind)
 

@@ -514,8 +514,12 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
       <label>推送机器人<select name="bot_id"></select></label>
     </div>
     <div class="twocol">
-      <label>监控方式<select name="type"><option value="nodeseek">NodeSeek · 全站 RSS</option><option value="ppf">PPFlight · 补货监控</option><option value="dmit">DMIT · 补货监控</option><option value="feed">RSS / Atom 订阅</option><option value="links">网页新链接</option><option value="page">网页文字变化</option></select></label>
+      <label>监控方式<select name="type"><option value="nodeseek">NodeSeek · 全站 RSS</option><option value="ppf">PPFlight · 补货监控</option><option value="dmit">DMIT · 补货监控</option><option value="stockping">StockPing · 全网 47+ 商家（V.PS / 搬瓦工 / GoMami 等）</option><option value="feed">RSS / Atom 订阅</option><option value="links">网页新链接</option><option value="page">网页文字变化</option></select></label>
       <label><span id="intervalTitle">检查间隔（秒）</span><input name="interval" type="number" min="30" max="86400" required></label>
+    </div>
+    <div class="twocol" data-kind="stockping" hidden>
+      <label>选择商家（StockPing 实时源）<select id="merchantPick"></select></label>
+      <label>商家 ID<input name="merchant" placeholder="例如 vps / bwh / gomami / spartan"></label>
     </div>
     <label data-kind="feed links page">公开网址<input name="url" type="url" placeholder="https://"></label>
     <label data-kind="links">文章路径前缀<input name="path_prefix" placeholder="/threads/"></label>
@@ -538,7 +542,7 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
         <div id="boardPicker" class="board-picker"></div>
         <input type="hidden" name="categories">
       </div>
-      <div class="twocol" data-kind="dmit ppf">
+      <div class="twocol" data-kind="dmit ppf stockping">
         <label>包含正则 · 型号<input name="allow_re" maxlength="180" placeholder="例如 ^LAX\..*\.(Pro|EB)\."></label>
         <label>排除正则 · 型号<input name="deny_re" maxlength="180" placeholder="例如 GIANT|LARGE"></label>
       </div>
@@ -637,6 +641,7 @@ const BOARD_ICON={
 };
 const SETTINGS_GROUPS=[
   {title:'基础与通知',items:[
+    {key:'notify_style',label:'补货通知卡片样式',type:'select',options:[['card','精简卡片 + 底部抢购按钮（推荐）'],['detail','经典详细卡片']]},
     {key:'tz_offset',label:'时区偏移（UTC 小时）',type:'number',step:'1'},
     {key:'send_interval',label:'Telegram 发送间隔（秒）',type:'number',step:'0.1'},
     {key:'max_pending',label:'单站点待发队列上限',type:'number',step:'1'},
@@ -659,8 +664,8 @@ const SETTINGS_GROUPS=[
 const SRC_LABEL={default:['默认','muted'],env:['环境变量',''],web:['Web 配置','good'],env_locked:['环境变量锁定','amber']};
 
 let state={},editing='',editingBotId='',timer,refreshTimer=null,currentRefreshSec=10;
-let view=0,merchant='dmit',stockLayout='cards',selectedBoard='',pickedBoards=new Set(),pausedLogs=null;
-let modalBotScope='all',modalBotSites=new Set(),botCardDrafts={};
+let view=0,merchant='dmit',stockSiteId='',stockLayout='cards',selectedBoard='',pickedBoards=new Set(),pausedLogs=null;
+let modalBotScope='all',modalBotSites=new Set(),botCardDrafts={},cachedMerchants=null;
 const filtersByShop={},stockFilters=['query','region','network','availability'];
 const originalOptions={region:[...$('region').options].map(o=>[o.value,o.text]),network:[...$('network').options].map(o=>[o.value,o.text])};
 const words=['include','exclude','authors'];
@@ -755,6 +760,27 @@ function fillBotSelect(selectedId){
   el.bot_id.replaceChildren(...opts);
   el.bot_id.value=list.some(b=>b.id===selectedId)?selectedId:''
 }
+async function ensureMerchants(){
+  const fallback=state.popular_merchants||[{id:'vps',name:'V.PS'},{id:'bwh',name:'BandwagonHost'},{id:'gomami',name:'GoMami'}];
+  const fill=list=>{
+    const cur=el.merchant.value;
+    el.merchantPick.replaceChildren(new Option('— 选择商家 —',''),...list.map(m=>new Option(m.name+(m.products?' ('+m.products+'款)':'')+' · '+m.id,m.id)));
+    if(cur)el.merchantPick.value=cur
+  };
+  fill(cachedMerchants||fallback);
+  if(!cachedMerchants){
+    try{const out=await api('merchants');if(out.merchants?.length){cachedMerchants=out.merchants;fill(cachedMerchants)}}catch{}
+  }
+}
+$('merchantPick').onchange=()=>{
+  const v=$('merchantPick').value;
+  if(!v)return;
+  el.merchant.value=v;
+  if(!el.name.value||el.name.value.endsWith(' 补货')){
+    const hit=(cachedMerchants||state.popular_merchants||[]).find(m=>m.id===v);
+    el.name.value=(hit?hit.name.split(' ')[0]:v.toUpperCase())+' 补货'
+  }
+};
 function fields(){
   const ns=el.type.value==='nodeseek';
   el.mode.options[2].disabled=!ns;
@@ -768,21 +794,23 @@ function fields(){
   $('rules').hidden=m==='all';
   $('nsBoardWrap').hidden=!ns||m==='sale';
   $('strictLabel').hidden=!ns||m!=='sale';
-  const ppf=el.type.value==='ppf',dm=ppf||el.type.value==='dmit';
+  const ppf=el.type.value==='ppf',sp=el.type.value==='stockping',dm=ppf||el.type.value==='dmit'||sp;
+  if(sp)ensureMerchants();
+  el.merchant.required=sp;
   $('us').textContent=ppf?'仅洛杉矶':'美国大陆优化';
   $('pro').textContent=ppf?'GLIDE 和 LIFT':'只看美国 Pro';
-  el.allow_re.placeholder=ppf?'例如 GLIDE|LIFT':'例如 Pro|EB';
+  el.allow_re.placeholder=ppf?'例如 GLIDE|LIFT':sp?'例如 Frankfurt|HKG|CN2':'例如 Pro|EB';
   el.deny_re.placeholder=ppf?'例如 边角料':'例如 LARGE|GIANT';
-  $('presets').hidden=!dm;
+  $('presets').hidden=!(ppf||el.type.value==='dmit');
   $('intervalTitle').textContent=ppf?'官方库存检查（固定秒数）':dm?'库存校准间隔（秒）':'检查间隔（秒）';
   el.interval.min=ppf?15:dm?60:30;el.interval.readOnly=ppf;
   if(ppf)el.interval.value=15;else if(Number(el.interval.value)<Number(el.interval.min))el.interval.value=el.interval.min;
   el.url.required=!ns&&!dm;el.path_prefix.required=el.type.value==='links';
-  $('hint').textContent=ppf?'每 15 秒检查 PPF 官方 API，限流自动退避，StockPing 提供补充配置与备用 SSE。':dm?'StockPing SSE 实时推补货，与 DMIT 中文网交叉比对，备用源滞后自动退避。':'点「预览匹配」可验证规则效果；选定推送机器人后立即生效。'
+  $('hint').textContent=ppf?'每 15 秒检查 PPF 官方 API，限流自动退避，StockPing 提供补充配置与备用 SSE。':sp?'通过 StockPing SSE 实时监控 V.PS / 搬瓦工 / GoMami 等 47+ 商家补货。':el.type.value==='dmit'?'StockPing SSE 实时推补货，与 DMIT 中文网交叉比对，备用源滞后自动退避。':'点「预览匹配」可验证规则效果；选定推送机器人后立即生效。'
 }
 function edit(s){
   openForm('editor',s.id?'编辑站点与路由规则':'添加监控站点');editing=s.id||'';
-  for(const k of ['name','url','start','end','path_prefix','allow_re','deny_re'])el[k].value=s[k]||'';
+  for(const k of ['name','url','start','end','path_prefix','allow_re','deny_re','merchant'])el[k].value=s[k]||'';
   el.type.value=s.type||'feed';el.encoding.value=s.encoding||'utf-8';el.interval.value=s.interval||120;
   el.mode.value=modeOf(s);el.logic.value=s.logic||'any';el.scope.value=s.scope||'both';
   for(const k of words)el[k].value=(s[k]||[]).join('，');
@@ -794,6 +822,7 @@ function site(){
   const s=Object.fromEntries(new FormData(form));
   s.enabled=el.enabled.checked;s.strict=!el.strict.disabled&&el.strict.checked;
   s.interval=Number(s.interval);s.bot_id=el.bot_id.value||'';
+  if(s.type==='stockping')s.merchant=(el.merchant.value||'').trim().toLowerCase();
   for(const k of words)s[k]=(s[k]||'').split(/[,，]/).map(x=>x.trim()).filter(Boolean);
   s.categories=el.type.value==='nodeseek'&&el.mode.value==='custom'?[...pickedBoards]:[];
   return s
@@ -819,10 +848,17 @@ function navigate(i){
   window.scrollTo({top:0,behavior:'smooth'})
 }
 navButtons.forEach((b,i)=>b.onclick=()=>navigate(i));navigate(0);
-function shop(type=merchant){return (state.sites||[]).find(s=>s.type===type&&s.enabled!==false)||(state.sites||[]).find(s=>s.type===type)}
+function stockSites(){return (state.sites||[]).filter(s=>['dmit','ppf','stockping'].includes(s.type))}
+function shop(type=merchant){
+  if(view===0&&stockSiteId){
+    const hit=stockSites().find(s=>s.id===stockSiteId);
+    if(hit)return hit
+  }
+  return (state.sites||[]).find(s=>s.type===type&&s.enabled!==false)||(state.sites||[]).find(s=>s.type===type)
+}
 on('more',()=>navigate(merchant==='ppf'?3:2));
-on('showDm',()=>{selectShop('dmit');renderStock()});
-on('showPpf',()=>{selectShop('ppf');renderStock()});
+on('showDm',()=>{stockSiteId='';selectShop('dmit');renderStock()});
+on('showPpf',()=>{stockSiteId='';selectShop('ppf');renderStock()});
 on('viewCards',()=>{stockLayout='cards';$('viewCards').setAttribute('aria-pressed','true');$('viewList').setAttribute('aria-pressed','false');renderStock()});
 on('viewList',()=>{stockLayout='list';$('viewCards').setAttribute('aria-pressed','false');$('viewList').setAttribute('aria-pressed','true');renderStock()});
 on('dmEdit',()=>edit(shop()||{type:merchant,name:merchant.toUpperCase()+' 补货',interval:merchant==='ppf'?15:120}));
@@ -886,15 +922,23 @@ on('pro',()=>{el.allow_re.value=el.type.value==='ppf'?'GLIDE|LIFT':String.raw`^L
 on('clearRe',()=>{el.allow_re.value='';el.deny_re.value=''});
 
 function renderStock(){
-  const isPPF=merchant==='ppf',brand=merchant.toUpperCase();
-  const s=shop(),rows=state.latest?.[s?.id]||[],live=rows.filter(p=>p.available&&!p.reason).length,tracked=rows.filter(p=>!p.reason).length;
+  const s=shop(),isPPF=(s?.type||merchant)==='ppf',isDmit=(s?.type||merchant)==='dmit',brand=(s?.name||merchant.toUpperCase());
+  const rows=state.latest?.[s?.id]||[],live=rows.filter(p=>p.available&&!p.reason).length,tracked=rows.filter(p=>!p.reason).length;
   for(const [type,id,barId] of [['dmit','inventory','barDm'],['ppf','ppfInventory','barPpf']]){
-    const task=shop(type),all=state.latest?.[task?.id]||[],watched=all.filter(p=>!p.reason);
+    const task=(state.sites||[]).find(x=>x.type===type&&x.enabled!==false)||(state.sites||[]).find(x=>x.type===type);
+    const all=state.latest?.[task?.id]||[],watched=all.filter(p=>!p.reason);
     if(all.length)metric(id,barId,watched.filter(p=>p.available).length,watched.length);else{$(id).textContent='—';$(barId).style.width='0%'}
   }
+  if(view===0){
+    const tabs=$('stockTabs');
+    tabs.replaceChildren(...stockSites().map(st=>{
+      const b=node('button',st.name.replace(/ 补货$/,''));
+      b.type='button';b.setAttribute('aria-pressed',String(st.id===s?.id));
+      b.onclick=()=>{stockSiteId=st.id;merchant=st.type;renderStock()};return b
+    }))
+  }
   $('snapshot').disabled=!(state.bots||[]).length||!(state.active||[]).includes(s?.id);
-  $('stockTitle').textContent=view===0?'实时库存雷达':brand+' 补货监控';
-  $('showDm').setAttribute('aria-pressed',String(!isPPF));$('showPpf').setAttribute('aria-pressed',String(isPPF));
+  $('stockTitle').textContent=view===0?'实时库存雷达':brand;
   $('stockSource').href=isPPF?(state.settings?.ppf_official_url||'https://www.ppflight.com/api/public/v1/stock'):(state.settings?.dmit_stockping_base||'https://stockping.meowvps.com/');
   $('stockSource').textContent=isPPF?'PPF 官方 API':'StockPing';
   const stream=state.streams?.[s?.id],bar=$('streamBar');bar.replaceChildren();
@@ -904,7 +948,7 @@ function renderStock(){
       node('span','通信 '+(stream.heartbeat?.slice(11)||'—')),node('span','重连 '+stream.reconnects+' 次'));
     if(stream.warning)bar.append(node('span',stream.warning,'warn'))
   }
-  if(!isPPF){
+  if(isDmit){
     const news=node('a','官方公告 ↗');news.href='https://dmit.news/';news.target='_blank';news.rel='noreferrer';
     const diag=node('button','检测数据源','ghost sm');diag.type='button';diag.onclick=()=>$('heroDiag').click();
     bar.append(news,diag)
@@ -952,7 +996,7 @@ on('snapshot',async()=>{const s=shop();if(!s)return;const out=await api('snapsho
 
 /* Bots center */
 function restockSiteIds(){
-  return (state.sites||[]).filter(s=>['dmit','ppf'].includes(s.type)||s.id==='dmit-news').map(s=>s.id)
+  return (state.sites||[]).filter(s=>['dmit','ppf','stockping'].includes(s.type)||s.id==='dmit-news').map(s=>s.id)
 }
 function renderModalBotScope(){
   const isSel=modalBotScope==='selected';
@@ -1093,6 +1137,12 @@ function renderSettings(){
         lab.append(chk,document.createTextNode(item.label));
         const tags=node('div','','row-start');tags.append(node('span',m.env||'','pill mono'),node('span',srcText,'pill '+srcCls));
         box.append(lab,tags)
+      }else if(item.type==='select'){
+        const head=node('div','','row');head.append(node('b',item.label),node('span',srcText,'pill '+srcCls));
+        const sel=node('select');sel.name=item.key;sel.disabled=locked;
+        for(const [v,lbl] of item.options||[])sel.append(new Option(lbl,v));
+        sel.value=vals[item.key]??item.options?.[0]?.[0]??'';
+        box.append(head,sel,node('span',m.env||'','pill mono'))
       }else{
         const head=node('div','','row');head.append(node('b',item.label),node('span',srcText,'pill '+srcCls));
         const inp=node('input');inp.name=item.key;inp.type=item.type;inp.value=vals[item.key]??'';inp.disabled=locked;

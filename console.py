@@ -62,6 +62,7 @@ def apply_runtime():
         SESSION_TTL = vals["session_ttl"]
         SEND_INTERVAL = vals["send_interval"]
         PANEL_REFRESH = vals["panel_refresh"]
+        w.NOTIFY_STYLE = vals["notify_style"]
         if events.maxlen != vals["log_limit"]:
             events = collections.deque(events, maxlen=vals["log_limit"])
     return vals, meta
@@ -156,7 +157,7 @@ def checked(s):
 
 
 def fetch(s):
-    if s["type"] in ("dmit","ppf"):
+    if s["type"] in w.STOCK_TYPES:
         return sp.catalog(s)[0]
     rows = w.read_site(s, c.request(s["url"]))
     if not rows:
@@ -344,7 +345,7 @@ def stock_worker(s,stop,path,state):
 def worker(s, stop):
     path = root / ("state-" + s["id"] + ".json")
     state = c.load(path) if path.exists() else {}
-    if s["type"] in ("dmit","ppf"):
+    if s["type"] in w.STOCK_TYPES:
         return stock_worker(s,stop,path,state)
     poll = retry = errors = failures = 0
     while not stop.is_set():
@@ -459,6 +460,7 @@ def api(action, data, sid):
             }
             return dict(sites=configs(), bot=bot_info["name"], bot_info=bot_info, bots=bot_list,
                         boards=[{"slug": b["slug"], "name": b["name"]} for b in w.NODESEEK_BOARDS],
+                        popular_merchants=sp.POPULAR_MERCHANTS,
                         settings=vals, settings_meta=meta, env_override=settings.env_override(),
                         env_snippet=settings.compose_env_snippet(vals),
                         streams=streams.copy(), latest=latest.copy(), stats=stats.copy(), events=list(events), active=list(running))
@@ -475,7 +477,7 @@ def api(action, data, sid):
         if action == "snapshot":
             key = data.get("id")
             task = running.get(key)
-            if not bots.has_any(root, legacy_path=BOT) or not task or task[1].is_set() or task[0]["type"] not in ("ppf","dmit"):
+            if not bots.has_any(root, legacy_path=BOT) or not task or task[1].is_set() or task[0]["type"] not in w.STOCK_TYPES:
                 raise c.Problem("请先绑定 Telegram 并启动该库存监控")
             now = time.monotonic()
             if key in requests or now-last_request.get(key,-60)<30:
@@ -563,7 +565,11 @@ def api(action, data, sid):
                 rows.remove(old)
             else:
                 s = dict(data["site"])
-                same = old and (s.get("type")==old.get("type") in ("ppf","dmit","nodeseek") or all(s.get(k)==old.get(k) for k in ("url","type","path_prefix","start","end")))
+                same = old and (
+                    (s.get("type") == old.get("type") in ("ppf", "dmit", "nodeseek"))
+                    or (s.get("type") == old.get("type") == "stockping" and s.get("merchant") == old.get("merchant"))
+                    or all(s.get(k) == old.get(k) for k in ("url", "type", "path_prefix", "start", "end"))
+                )
                 s["id"] = old_id if same else secrets.token_hex(8)
                 checked(s)
                 if old:
@@ -588,6 +594,8 @@ def api(action, data, sid):
             if pairing.get("until",0) < time.time() or pairing.get("sid")!=sid:
                 raise c.Problem("请重新发起绑定")
             pair = pairing.copy()
+    if action == "merchants":
+        return {"merchants": sp.merchants()}
     if action == "dmit_diagnose":
         checks = sp.dmit_diagnose()
         lines = [f"{'✅' if x['ok'] else '⚠️'} {x['name']}（{x['ms']} ms）：{x['detail']}" for x in checks]
@@ -597,7 +605,7 @@ def api(action, data, sid):
         s = w.sites([site])[0]
         rows = fetch(s)
         hits = [p for p in rows if w.match(s,p)]
-        if s["type"] in ("dmit","ppf"):
+        if s["type"] in w.STOCK_TYPES:
             live = [p for p in hits if p["available"] and not p.get("stale")]
             return {"message": f"共 {len(rows)} 个套餐，关注 {len(hits)} 个，显示有货 {len(live)} 个。预览不推送。\n" +
                     "\n".join(("排除 · "+w.reason(s,p) if w.reason(s,p) else "关注") +

@@ -22,6 +22,8 @@ AUTH = DATA / "bot.json"
 TZ = dt.timezone(dt.timedelta(hours=8))
 MAX_PENDING = 100
 ALLOW_PRIVATE_URLS = False
+NOTIFY_STYLE = "card"
+STOCK_TYPES = ("dmit", "ppf", "stockping")
 NODESEEK_BOARDS = [
     {"slug": "daily", "name": "日常", "aliases": ["daily", "日常"]},
     {"slug": "tech", "name": "技术", "aliases": ["tech", "技术"]},
@@ -93,16 +95,26 @@ def sites(config=None):
         s = dict({"include": [], "exclude": [], "interval": 120, "strict": False}, **s)
         if s["type"] == "nodeseek":
             s["url"] = c.RSS
-        if s["type"] in ("dmit","ppf"):
-            s["url"] = PPF if s["type"]=="ppf" else DMIT_BACKUP_URL
+        if s["type"] in STOCK_TYPES:
+            if s["type"] == "stockping":
+                merchant = str(s.get("merchant") or "").strip().lower()
+                if not re.fullmatch(r"[a-z0-9_-]{1,32}", merchant):
+                    raise c.Problem(sid + " 请填写有效的 StockPing 商家 ID（小写字母、数字、横线或下划线）")
+                s["merchant"] = merchant
+                base = PPF.rsplit("products?", 1)[0]
+                s["url"] = base + "products?merchant=" + merchant
+                if any(x["type"] == "stockping" and x.get("merchant") == merchant for x in active):
+                    raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")
+            else:
+                s["url"] = PPF if s["type"]=="ppf" else DMIT_BACKUP_URL
+                if any(x["type"] == s["type"] for x in active):
+                    raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")
             labels.validate(s)
-            if any(x["type"] == s["type"] for x in active):
-                raise c.Problem("同一商家只能启用一个任务，请编辑已有任务")
             if s["type"]=="ppf":
                 s["interval"]=15
             elif type(s["interval"]) != int or s["interval"] < 60:
                 raise c.Problem("补货检查间隔最短 60 秒")
-        if (s["type"] not in ("feed", "nodeseek", "links", "page", "dmit", "ppf")
+        if (s["type"] not in ("feed", "nodeseek", "links", "page") + STOCK_TYPES
                 or not url_ok(s["url"]) or type(s["interval"]) is not int
                 or not (15 if s["type"]=="ppf" else 30) <= s["interval"] <= 86400 or type(s["strict"]) is not bool
                 or not isinstance(s["name"], str) or not 1 <= len(s["name"]) <= 60):
@@ -267,7 +279,7 @@ def reason(s, p):
     mode = s.get("mode", "sale" if ns and s.get("strict") else "custom")
     if mode == "all":
         return ""
-    if s["type"] in ("dmit","ppf") and p.get("filter_reason"):
+    if s["type"] in STOCK_TYPES and p.get("filter_reason"):
         return p["filter_reason"]
     if ns and mode == "sale" and not c.matches(p, dict(s, include=[], exclude=[])):
         return "不符合 VPS 出售规则"
@@ -291,29 +303,110 @@ def match(s, p):
     return not reason(s, p)
 
 
+def flag_for(p):
+    hay = " ".join(str(p.get(k) or "") for k in ("region", "title", "body")).lower()
+    rules = [
+        (("hkg", "hong kong", "hongkong", "香港", "hk."), "🇭🇰"),
+        (("tyo", "tokyo", "japan", "osaka", "nrt", "东京", "大阪", "日本", "jp."), "🇯🇵"),
+        (("sin", "sg.", "sgp", "singapore", "新加坡"), "🇸🇬"),
+        (("lax", "sjc", "sea", "nyc", "ewr", "ord", "mia", "dal", "us.", "usa", "los angeles", "san jose", "seattle", "new york", "洛杉矶", "圣何塞", "美国"), "🇺🇸"),
+        (("fra", "deu", "de.", "frankfurt", "germany", "法兰克福", "德国"), "🇩🇪"),
+        (("ams", "nld", "nl.", "amsterdam", "netherlands", "阿姆斯特丹", "荷兰"), "🇳🇱"),
+        (("lon", "lhr", "gbr", "uk.", "london", "伦敦", "英国"), "🇬🇧"),
+        (("sel", "icn", "kor", "kr.", "seoul", "korea", "首尔", "韩国"), "🇰🇷"),
+        (("tpe", "twn", "tw.", "taiwan", "taipei", "台湾", "台北"), "🇹🇼"),
+        (("syd", "aus", "au.", "sydney", "悉尼", "澳大利亚"), "🇦🇺"),
+        (("yyz", "yvr", "can", "ca.", "toronto", "vancouver", "加拿大"), "🇨🇦"),
+        (("cdg", "par", "fra-", "paris", "france", "巴黎", "法国"), "🇫🇷"),
+    ]
+    for keys, flag in rules:
+        if any(k in hay for k in keys):
+            return flag
+    return "🌐"
+
+
+def lg_for(s, p):
+    if s["type"] == "dmit":
+        return "https://lg.dmit.sh/"
+    if s["type"] == "stockping" and s.get("merchant") == "vps":
+        t = (p.get("title") or "").lower()
+        for key, url in [
+            ("frankfurt", "https://fra-premium.lg.xtom.com/"),
+            ("fra", "https://fra-premium.lg.xtom.com/"),
+            ("amsterdam", "https://ams.lg.xtom.com/"),
+            ("ams", "https://ams.lg.xtom.com/"),
+            ("tokyo", "https://tyo.lg.xtom.com/"),
+            ("tyo", "https://tyo.lg.xtom.com/"),
+            ("hong kong", "https://hkg.lg.xtom.com/"),
+            ("hkg", "https://hkg.lg.xtom.com/"),
+            ("san jose", "https://sjc.lg.xtom.com/"),
+            ("sjc", "https://sjc.lg.xtom.com/"),
+            ("sydney", "https://syd.lg.xtom.com/"),
+            ("syd", "https://syd.lg.xtom.com/"),
+        ]:
+            if key in t:
+                return url
+    return ""
+
+
 def message(s, p):
-    if s["type"] in ("dmit","ppf"):
-        merchant = s["type"].upper()
-        hint = "库存以官网为准"
-        if merchant=="PPF":
-            route = "" if p.get("network")=="SCRAP" else " → "+p.get("network","")
-            hint = (f"PID {p['pid']} · " if p.get("pid") else "") + "PPFlight 官网套餐筛选 · "+p["region"]+route
-        if p.get("event_time"):
-            hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
-        model = p["title"] if merchant=="PPF" else f"{p['title']} · PID {p['id']}"
-        price_line = f"价格  {p['price']}" + (f" · {p['qty_text']}" if p.get('qty_text') else "")
+    if s["type"] in STOCK_TYPES:
+        merchant = (p.get("merchant_name") or s.get("merchant") or s["type"]).strip()
+        if s["type"] in ("dmit", "ppf"):
+            merchant = s["type"].upper()
+        tag_slug = re.sub(r"[^a-zA-Z0-9\u4e00-\u9fa5]+", "", merchant) or "VPS"
+        model = p["title"] if s["type"] != "dmit" else f"{p['title']} · PID {p['id']}"
+        if s["type"] == "ppf" and p.get("pid") and f"PID {p['pid']}" not in model:
+            model = f"{model} · PID {p['pid']}"
+        price_line = f"{p['price']}" + (f" · {p['qty_text']}" if p.get("qty_text") else "")
+        specs_compact = f"{p.get('specs','待核实')} · {p.get('traffic','待核实')}"
+        route_line = " ｜ ".join(p.get("tags") or [])
+        lg_url = lg_for(s, p)
+        buy_link = p.get("link") or ""
         extra = []
         if p.get("last_change"):
             extra.append(f"上次变动  {p['last_change']}")
         if p.get("cross_note"):
             extra.append(f"交叉比对  {p['cross_note']}")
+
+        if NOTIFY_STYLE == "card":
+            flag = flag_for(p)
+            status_tags = "#有货" if p.get("available", True) else "#缺货"
+            if "断线补发" in (p.get("mapping") or ""):
+                status_tags += " #断线补发"
+            time_str = p.get("event_time") or f"{now()}（上游 {p.get('checked','时间未知')}）"
+            body = [
+                f"VPS主机补货通知 · {merchant} 补货",
+                f"#库存监控 #补货通知 #{tag_slug}",
+                "",
+                f"{merchant} - {flag} {model}",
+                price_line,
+                specs_compact,
+                route_line,
+            ]
+            if lg_url:
+                body.append(f"测试：{lg_url}")
+            if extra:
+                body.extend(extra)
+            body.append("")
+            body.append(f"✅ 直接买：{buy_link}" if buy_link else "暂未核实该型号直达地址")
+            body.append("")
+            body.append(f"{time_str} {status_tags}")
+            return "\n".join(body)
+
+        hint = "库存以官网为准"
+        if s["type"]=="ppf":
+            route = "" if p.get("network")=="SCRAP" else " → "+p.get("network","")
+            hint = (f"PID {p['pid']} · " if p.get("pid") else "") + "PPFlight 官网套餐筛选 · "+p["region"]+route
+        if p.get("event_time"):
+            hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
         extra_block = ("\n" + "\n".join(extra)) if extra else ""
         return (f"🧭 探路者 · {merchant} 补货提醒\n{model}\n"
-                f"{' ｜ '.join(p['tags'])}\n"
+                f"{route_line}\n"
                 f"配置  {p.get('specs','待核实')}\n流量 / 带宽  {p.get('traffic','待核实')}\n"
-                f"{price_line}\n标签依据  {p['mapping']}\n"
+                f"价格  {price_line}\n标签依据  {p['mapping']}\n"
                 f"上游检查  {p.get('checked','时间未知')}{extra_block}\n发现时间  {now() if p.get('event_time') else p['date']} 北京时间\n"
-                f"{hint}\n{p['link'] or '暂未核实该型号直达地址'}")
+                f"{hint}\n{buy_link or '暂未核实该型号直达地址'}")
     if s["type"] == "nodeseek":
         return c.render(p, "🔔 NodeSeek · " + (ns_board_label(p.get("category")) or "新帖")[:60])
     return "\n".join(x for x in ("🔔 " + s["name"], p["title"], p["author"],
@@ -321,7 +414,7 @@ def message(s, p):
 
 
 def update(s, rows, state):
-    if s["type"] in ("dmit","ppf"):
+    if s["type"] in STOCK_TYPES:
         initial = "stock" not in state
         stock = state.setdefault("stock", {})
         pending = state.setdefault("pending", [])

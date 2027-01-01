@@ -119,7 +119,12 @@ def snapshot(s, rows, state, manual):
         return 0
     live = [p for p in rows if p["available"] and w.match(s,p)]
     label = "手动查询" if manual else "首次启动"
-    heading = f"🧭 探路者 · {s['type'].upper()} 当前库存\n{label} · 关注范围内有货 {len(live)} 款\n{w.now()} 北京时间 · 第三方数据，以官网为准"
+    merchant_label = (
+        ((rows[0].get("merchant_name") if rows else "") or s.get("merchant") or s["type"].upper())
+        if s["type"] == "stockping"
+        else s["type"].upper()
+    )
+    heading = f"🧭 探路者 · {merchant_label} 当前库存\n{label} · 关注范围内有货 {len(live)} 款\n{w.now()} 北京时间 · 第三方数据，以官网为准"
     if s['type']=='ppf' and rows:
         heading=heading.replace('第三方数据，以官网为准',rows[0].get('source','PPF')+' · 以官网为准')
     chunks = [heading]
@@ -249,6 +254,7 @@ def health_payload():
         "active_sites": active_count,
         "total_sites": total_sites,
         "bots_count": bots_count,
+        "quiet_active": w.in_quiet_hours(),
         "streams": stream_summary,
     }
 
@@ -576,6 +582,7 @@ def api(action, data, sid):
                         popular_merchants=sp.POPULAR_MERCHANTS,
                         settings=vals, settings_meta=meta, env_override=settings.env_override(),
                         env_snippet=settings.compose_env_snippet(vals),
+                        quiet_active=w.in_quiet_hours(),
                         restock_history=history.load(root)[:150],
                         streams=streams.copy(), latest=latest.copy(), stats=stats.copy(), events=list(events), active=list(running))
         if action == "login":
@@ -665,6 +672,7 @@ def api(action, data, sid):
             new_ids = {x["id"] for x in cleaned}
             c.put(CONFIG, cleaned)
             for oid in old_ids - new_ids:
+                site_health.pop(oid, None)
                 try:
                     (root / ("state-" + oid + ".json")).unlink(missing_ok=True)
                 except OSError:
@@ -697,6 +705,7 @@ def api(action, data, sid):
             w.sites(rows)
             c.put(CONFIG, rows)
             if action == "remove" or (old and s["id"] != old_id):
+                site_health.pop(old_id, None)
                 try:
                     (root / ("state-" + old_id + ".json")).unlink(missing_ok=True)
                 except OSError:
@@ -838,7 +847,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args):
         pass
 
-    def reply(self, obj, status=200):
+    def reply(self, obj, status=200, head_only=False):
         self.send_response(status)
         if isinstance(obj,bytes):
             self.send_header("Content-Type","text/html; charset=utf-8")
@@ -851,10 +860,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type","application/json; charset=utf-8")
         self.send_header("Cache-Control","no-store")
         self.send_header("Content-Security-Policy","default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("Content-Length",str(len(raw)))
         self.end_headers()
-        self.wfile.write(raw)
+        if not head_only:
+            self.wfile.write(raw)
+
+    def do_HEAD(self):
+        self.connection.settimeout(15)
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            self.reply(panel_bytes(), head_only=True)
+        elif path == "/healthz":
+            self.reply(health_payload(), head_only=True)
+        else:
+            self.reply({}, 404, head_only=True)
 
     def do_GET(self):
         self.connection.settimeout(15)

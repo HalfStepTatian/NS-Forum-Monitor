@@ -38,10 +38,10 @@ class ConsoleTests(unittest.TestCase):
 
     def test_snapshot_api(self):
         s=dict(type="ppf",id="ppf",name="PPF")
-        with tempfile.TemporaryDirectory() as tmp, patch.multiple(app,BOT=Path(tmp)/"bot.json",
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(app,root=Path(tmp),BOT=Path(tmp)/"bot.json",
                 sessions={"ok":app.time.time()+30},running={"ppf":(s,threading.Event(),None)},
                 requests=set(),last_request={},events=app.collections.deque(maxlen=200)):
-            app.BOT.touch()
+            app.BOT.write_text(json.dumps({"token":"111111:aaaaaaaaaaaaaaaaaaaaaaaa","chat_id":1,"name":"@b"}),encoding="utf-8")
             with self.assertRaises(app.c.Problem):
                 app.api("snapshot",s,"")
             app.api("snapshot",s,"ok")
@@ -150,42 +150,81 @@ class ConsoleTests(unittest.TestCase):
                 app, root=root, ADMIN=root/"admin.json", BOT=root/"bot.json", CONFIG=root/"sites.json",
                 sessions={}, pairing={}, events=app.collections.deque(maxlen=200),
             ):
-                app.bootstrap()
-                self.assertTrue(app.ADMIN.exists())
-                self.assertTrue(app.BOT.exists())
-                self.assertTrue(app.CONFIG.exists())
-                self.assertEqual(app.events.maxlen, 300)
-                self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
-                # Bootstrap does not overwrite existing password/bot/sites
-                with patch.dict(os.environ, {"PF_ADMIN_PASSWORD": "other-password-9999", "PF_TG_CHAT_ID": "111"}, clear=False):
+                try:
                     app.bootstrap()
-                self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
+                    self.assertTrue(app.ADMIN.exists())
+                    self.assertTrue(app.BOT.exists())
+                    self.assertTrue(app.CONFIG.exists())
+                    self.assertEqual(app.events.maxlen, 300)
+                    self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
+                    # Bootstrap does not overwrite existing password/bot/sites
+                    with patch.dict(os.environ, {"PF_ADMIN_PASSWORD": "other-password-9999", "PF_TG_CHAT_ID": "111"}, clear=False):
+                        app.bootstrap()
+                    self.assertEqual(app.c.load(app.BOT)["chat_id"], -1009876543210)
 
-                sid = app.api("login", {"password": "env-init-password-123"}, "")["cookie"]
+                    sid = app.api("login", {"password": "env-init-password-123"}, "")["cookie"]
+                    st = app.api("status", {}, sid)
+                    self.assertEqual(st["settings"]["tz_offset"], 9)
+                    self.assertEqual(st["bot_info"]["chat_id"], "-1009876543210")
+                    self.assertTrue(st["bot_info"]["from_env"])
+                    self.assertNotIn(dummy_token, json.dumps(st))
+
+                    app.api("settings_save", {"settings": {"panel_refresh": 25, "tz_offset": 8}}, sid)
+                    self.assertEqual(app.PANEL_REFRESH, 25)
+                    app.api("settings_reset", {}, sid)
+                    self.assertEqual(app.PANEL_REFRESH, 10)
+
+                    with patch.object(app.c, "tg", return_value={"username": "directbot"}), patch.object(app.c, "send") as snd:
+                        res = app.api("pair_direct", {"token": dummy_token, "chat_id": "-100123456", "set_default": True}, sid)
+                        self.assertEqual(snd.call_count, 1)
+                    self.assertEqual(res["bot"]["name"], "@directbot")
+                    self.assertEqual(app.c.load(app.BOT)["name"], "@directbot")
+                    self.assertFalse(app.c.load(app.BOT)["from_env"])
+                    self.assertEqual(len(app.api("status", {}, sid)["bots"]), 2)
+
+                    app.api("sites_import", {"sites": [{"id": "dmit", "name": "DMIT", "type": "dmit", "mode": "all", "interval": 120}]}, sid)
+                    self.assertEqual([s["id"] for s in app.configs()], ["dmit"])
+                    self.assertFalse((root / "state-ns.json").exists())
+                finally:
+                    app.settings.reset_web(root)
+                    with patch.dict(os.environ, {}, clear=True):
+                        app.apply_runtime()
+
+    def test_multi_bot_routing_and_independent_throttle(self):
+        tok1 = "111111:aaaaaaaaaaaaaaaaaaaaaaaa"
+        tok2 = "222222:bbbbbbbbbbbbbbbbbbbbbbbb"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(
+                app, root=root, ADMIN=root/"admin.json", BOT=root/"bot.json", CONFIG=root/"sites.json",
+                sessions={}, pairing={}, send_after=0, send_after_map={},
+                events=app.collections.deque(maxlen=200),
+            ):
+                sid = app.api("login", {"first": True, "password": "multi-bot-test-pass"}, "")["cookie"]
+                with patch.object(app.c, "tg", side_effect=[{"username": "ns_bot"}, {"username": "stock_bot"}]), \
+                     patch.object(app.c, "send"):
+                    b1 = app.api("pair_direct", {"token": tok1, "chat_id": "1001", "label": "1号·NS"}, sid)["bot"]
+                    b2 = app.api("pair_direct", {"token": tok2, "chat_id": "-1002", "label": "2号·补货"}, sid)["bot"]
                 st = app.api("status", {}, sid)
-                self.assertEqual(st["settings"]["tz_offset"], 9)
-                self.assertEqual(st["bot_info"]["chat_id"], "-1009876543210")
-                self.assertTrue(st["bot_info"]["from_env"])
-                self.assertNotIn(dummy_token, json.dumps(st))
+                self.assertEqual(len(st["bots"]), 2)
+                self.assertEqual(len(st["boards"]), 13)
+                self.assertNotIn(tok1, json.dumps(st))
+                self.assertNotIn(tok2, json.dumps(st))
 
-                app.api("settings_save", {"settings": {"panel_refresh": 25, "tz_offset": 8}}, sid)
-                self.assertEqual(app.PANEL_REFRESH, 25)
-                app.api("settings_reset", {}, sid)
-                self.assertEqual(app.PANEL_REFRESH, 10)
+                # Route NS to b1, DMIT & PPF to b2, verify independent throttling
+                sent = []
+                with patch.object(app.c, "send", side_effect=lambda auth, msg: sent.append((auth["id"], msg))):
+                    app.deliver({"id": "ns", "name": "NS", "bot_id": b1["id"]}, threading.Event(), {"pending": ["m-ns"]}, root/"state-ns.json", 0, 0)
+                    # Immediately send on b2 -> NOT blocked by b1 throttle
+                    app.deliver({"id": "dmit", "name": "DMIT", "bot_id": b2["id"]}, threading.Event(), {"pending": ["m-dmit"]}, root/"state-dmit.json", 0, 0)
+                self.assertEqual(sent, [(b1["id"], "m-ns"), (b2["id"], "m-dmit")])
 
-                with patch.object(app.c, "tg", return_value={"username": "directbot"}), patch.object(app.c, "send") as snd:
-                    app.api("pair_direct", {"token": dummy_token, "chat_id": "-100123456"}, sid)
-                    self.assertEqual(snd.call_count, 1)
-                self.assertEqual(app.c.load(app.BOT)["name"], "@directbot")
-                self.assertFalse(app.c.load(app.BOT)["from_env"])
-
-                app.api("sites_import", {"sites": [{"id": "dmit", "name": "DMIT", "type": "dmit", "mode": "all", "interval": 120}]}, sid)
-                self.assertEqual([s["id"] for s in app.configs()], ["dmit"])
-                self.assertFalse((root / "state-ns.json").exists())
-                # Reset global runtime back to default timezone/limits after test
-                app.settings.reset_web(root)
-                with patch.dict(os.environ, {}, clear=True):
-                    app.apply_runtime()
+                # Removing b2 clears bot_id on associated site
+                app.api("save", {"id": "dmit", "site": {"name": "DMIT 补货", "type": "dmit", "mode": "all", "interval": 120, "bot_id": b2["id"]}}, sid)
+                self.assertEqual(next(s for s in app.configs() if s["type"] == "dmit")["bot_id"], b2["id"])
+                app.api("bot_remove", {"id": b2["id"]}, sid)
+                dmit_site = next(s for s in app.configs() if s["type"] == "dmit")
+                self.assertEqual(dmit_site["bot_id"], "")
 
 
 if __name__=="__main__":

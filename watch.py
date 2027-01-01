@@ -22,6 +22,38 @@ AUTH = DATA / "bot.json"
 TZ = dt.timezone(dt.timedelta(hours=8))
 MAX_PENDING = 100
 ALLOW_PRIVATE_URLS = False
+NODESEEK_BOARDS = [
+    {"slug": "daily", "name": "日常", "aliases": ["daily", "日常"]},
+    {"slug": "tech", "name": "技术", "aliases": ["tech", "技术"]},
+    {"slug": "info", "name": "情报", "aliases": ["info", "情报"]},
+    {"slug": "review", "name": "测评", "aliases": ["review", "测评"]},
+    {"slug": "trade", "name": "交易", "aliases": ["trade", "交易", "交易区"]},
+    {"slug": "carpool", "name": "拼车", "aliases": ["carpool", "拼车"]},
+    {"slug": "promotion", "name": "推广", "aliases": ["promotion", "推广"]},
+    {"slug": "life", "name": "生活", "aliases": ["life", "生活"]},
+    {"slug": "dev", "name": "Dev", "aliases": ["dev", "开发"]},
+    {"slug": "photo-share", "name": "贴图", "aliases": ["photo-share", "photo", "贴图"]},
+    {"slug": "expose", "name": "曝光", "aliases": ["expose", "曝光"]},
+    {"slug": "inside", "name": "内版", "aliases": ["inside", "insider", "内版"]},
+    {"slug": "sandbox", "name": "沙盒", "aliases": ["sandbox", "沙盒"]},
+]
+_NS_BOARD_MAP = {c.norm(a): b["slug"] for b in NODESEEK_BOARDS for a in b["aliases"]}
+_NS_BOARD_NAME = {b["slug"]: b["name"] for b in NODESEEK_BOARDS}
+
+
+def ns_board(value):
+    key = c.norm(str(value or ""))
+    return _NS_BOARD_MAP.get(key, key)
+
+
+def ns_board_label(value):
+    raw = str(value or "").strip()
+    slug = ns_board(raw)
+    if slug in _NS_BOARD_NAME:
+        return f"{_NS_BOARD_NAME[slug]} ({slug})"
+    return raw
+
+
 lock = threading.Lock()
 next_send = 0
 
@@ -79,6 +111,9 @@ def sites(config=None):
                 or s.get("scope","both") not in ("both","title","body")
                 or s.get("logic","any") not in ("any","all")):
             raise c.Problem("请选择有效的筛选规则")
+        s.setdefault("bot_id", "")
+        if s["bot_id"] and (not isinstance(s["bot_id"], str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", s["bot_id"])):
+            raise c.Problem(sid + " 机器人 ID 格式不正确")
         for key in ("include", "exclude", "categories", "authors"):
             s.setdefault(key, [])
             if not isinstance(s[key], list) or not all(isinstance(x,str) and c.norm(x) for x in s[key]):
@@ -237,7 +272,7 @@ def reason(s, p):
     if ns and mode == "sale" and not c.matches(p, dict(s, include=[], exclude=[])):
         return "不符合 VPS 出售规则"
     if ns and mode == "custom" and s.get("categories"):
-        if c.norm(p.get("category", "")) not in {c.norm(x) for x in s["categories"]}:
+        if ns_board(p.get("category", "")) not in {ns_board(x) for x in s["categories"]}:
             return "版块不符"
     if ns and s.get("authors") and c.norm(p.get("author","")) not in {c.norm(x) for x in s["authors"]}:
         return "作者不符"
@@ -280,7 +315,7 @@ def message(s, p):
                 f"上游检查  {p.get('checked','时间未知')}{extra_block}\n发现时间  {now() if p.get('event_time') else p['date']} 北京时间\n"
                 f"{hint}\n{p['link'] or '暂未核实该型号直达地址'}")
     if s["type"] == "nodeseek":
-        return c.render(p, "🔔 NodeSeek · " + (p.get("category") or "新帖")[:60])
+        return c.render(p, "🔔 NodeSeek · " + (ns_board_label(p.get("category")) or "新帖")[:60])
     return "\n".join(x for x in ("🔔 " + s["name"], p["title"], p["author"],
                         "发现时间 " + p["date"] + " 北京时间", p["body"][:900], "🔗 " + p["link"]) if x)
 

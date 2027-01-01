@@ -23,6 +23,7 @@ TZ = dt.timezone(dt.timedelta(hours=8))
 MAX_PENDING = 100
 ALLOW_PRIVATE_URLS = False
 NOTIFY_STYLE = "card"
+NOTIFY_SOLDOUT = False
 RESTOCK_COOLDOWN = 0
 QUIET_HOURS = ""
 QUIET_MUTE_RESTOCK = False
@@ -371,8 +372,15 @@ def lg_for(s, p):
     return ""
 
 
+def soldout_enabled(s):
+    if isinstance(s, dict) and type(s.get("notify_soldout")) is bool:
+        return s["notify_soldout"]
+    return bool(NOTIFY_SOLDOUT)
+
+
 def message(s, p):
     if s["type"] in STOCK_TYPES:
+        is_avail = bool(p.get("available", True))
         merchant = (p.get("merchant_name") or s.get("merchant") or s["type"]).strip()
         if s["type"] in ("dmit", "ppf"):
             merchant = s["type"].upper()
@@ -393,13 +401,15 @@ def message(s, p):
 
         if NOTIFY_STYLE == "card":
             flag = flag_for(p)
-            status_tags = "#有货" if p.get("available", True) else "#缺货"
+            status_tags = "#有货" if is_avail else "#缺货"
             if "断线补发" in (p.get("mapping") or ""):
                 status_tags += " #断线补发"
             time_str = p.get("event_time") or f"{now()}（上游 {p.get('checked','时间未知')}）"
+            head = f"VPS主机补货通知 · {merchant} 补货" if is_avail else f"VPS主机售罄通知 · {merchant} 售罄"
+            hash_line = f"#库存监控 #{'补货通知' if is_avail else '售罄通知'} #{tag_slug}"
             body = [
-                f"VPS主机补货通知 · {merchant} 补货",
-                f"#库存监控 #补货通知 #{tag_slug}",
+                head,
+                hash_line,
                 "",
                 f"{merchant} - {flag} {model}",
                 price_line,
@@ -411,7 +421,10 @@ def message(s, p):
             if extra:
                 body.extend(extra)
             body.append("")
-            body.append(f"✅ 直接买：{buy_link}" if buy_link else "暂未核实该型号直达地址")
+            if is_avail:
+                body.append(f"✅ 直接买：{buy_link}" if buy_link else "暂未核实该型号直达地址")
+            else:
+                body.append(f"❌ 已售罄（查看套餐）：{buy_link}" if buy_link else "❌ 该套餐当前已售罄")
             body.append("")
             body.append(f"{time_str} {status_tags}")
             return "\n".join(body)
@@ -421,9 +434,11 @@ def message(s, p):
             route = "" if p.get("network")=="SCRAP" else " → "+p.get("network","")
             hint = (f"PID {p['pid']} · " if p.get("pid") else "") + "PPFlight 官网套餐筛选 · "+p["region"]+route
         if p.get("event_time"):
-            hint="补货发生于 "+p["event_time"]+" 北京时间 · "+hint
+            ev_label = "补货" if is_avail else "售罄"
+            hint=f"{ev_label}发生于 "+p["event_time"]+" 北京时间 · "+hint
         extra_block = ("\n" + "\n".join(extra)) if extra else ""
-        return (f"🧭 探路者 · {merchant} 补货提醒\n{model}\n"
+        title_label = "补货提醒" if is_avail else "售罄提醒"
+        return (f"🧭 探路者 · {merchant} {title_label}\n{model}\n"
                 f"{route_line}\n"
                 f"配置  {p.get('specs','待核实')}\n流量 / 带宽  {p.get('traffic','待核实')}\n"
                 f"价格  {price_line}\n标签依据  {p['mapping']}\n"
@@ -443,7 +458,8 @@ def update(s, rows, state):
         changed = initial
         for plan in rows:
             pid, available = plan["id"], plan["available"]
-            if stock.get(pid) == available:
+            prev_avail = stock.get(pid)
+            if prev_avail == available:
                 continue
             if not initial and available and match(s, plan):
                 if RESTOCK_COOLDOWN > 0:
@@ -452,6 +468,19 @@ def update(s, rows, state):
                     if now_ts - float(cooldowns.get(pid, 0)) >= RESTOCK_COOLDOWN:
                         pending.append(message(s, plan))
                         cooldowns[pid] = now_ts
+                        if len(cooldowns) > 200:
+                            cutoff = now_ts - RESTOCK_COOLDOWN
+                            state["cooldown"] = {k: v for k, v in cooldowns.items() if float(v) >= cutoff}
+                else:
+                    pending.append(message(s, plan))
+            elif not initial and prev_avail is True and not available and soldout_enabled(s) and match(s, plan):
+                if RESTOCK_COOLDOWN > 0:
+                    cooldowns = state.setdefault("cooldown", {})
+                    now_ts = time.time()
+                    ckey = "soldout:" + pid
+                    if now_ts - float(cooldowns.get(ckey, 0)) >= RESTOCK_COOLDOWN:
+                        pending.append(message(s, plan))
+                        cooldowns[ckey] = now_ts
                         if len(cooldowns) > 200:
                             cutoff = now_ts - RESTOCK_COOLDOWN
                             state["cooldown"] = {k: v for k, v in cooldowns.items() if float(v) >= cutoff}

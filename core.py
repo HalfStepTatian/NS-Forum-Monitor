@@ -95,10 +95,12 @@ def send(auth, message):
         message += suffix
         truncated = True
     lines = message.splitlines()
-    buy_m = re.search(r"✅\s*直接买：(https?://[^\s]+)", message)
+    buy_m = re.search(r"(?:✅\s*直接买|❌\s*已售罄（查看套餐）)：(https?://[^\s]+)", message)
     lg_m = re.search(r"测试：(https?://[^\s]+)", message)
     is_restock = bool(lines and ("补货通知" in lines[0] or "补货提醒" in lines[0]))
-    buy_url = buy_m.group(1) if buy_m else (lines[-1].strip() if is_restock and lines[-1].strip().startswith(("https://", "http://")) else "")
+    is_soldout = bool(lines and ("售罄通知" in lines[0] or "售罄提醒" in lines[0]))
+    is_stock_msg = is_restock or is_soldout
+    buy_url = buy_m.group(1) if buy_m else (lines[-1].strip() if is_stock_msg and lines[-1].strip().startswith(("https://", "http://")) else "")
     if not truncated and buy_url and "www.ppflight.com/buy?locale=zh_CN#:~:text=" in buy_url:
         model_line = ""
         for ln in lines[1:]:
@@ -116,7 +118,7 @@ def send(auth, message):
                 offset=len(message[:pos].encode("utf-16-le")) // 2,
                 length=len(target_name.encode("utf-16-le")) // 2,
             )]
-    if is_restock and buy_url:
+    if is_stock_msg and buy_url:
         label_src = ""
         for ln in lines[1:]:
             if " - " in ln and any(ch in ln for ch in "🇺🇸🇭🇰🇯🇵🇸🇬🇩🇪🇳🇱🇬🇧🇰🇷🇹🇼🇨🇦🇦🇺🇫🇷🌐"):
@@ -126,7 +128,8 @@ def send(auth, message):
             label_src = lines[1].strip()
         clean_label = re.sub(r"\s*·\s*PID\s+\S+", "", label_src).strip()
         clean_label = clean_label.lstrip("🇺🇸🇭🇰🇯🇵🇸🇬🇩🇪🇳🇱🇬🇧🇰🇷🇹🇼🇨🇦🇦🇺🇫🇷🌐 ").strip()[:36]
-        row = [{"text": f"🔥 {clean_label or '立即购买'}", "url": buy_url}]
+        btn_text = f"🔥 {clean_label or '立即购买'}" if is_restock else f"📦 查看 {clean_label or '套餐详情'}"
+        row = [{"text": btn_text, "url": buy_url}]
         if lg_m:
             row.append({"text": "🌐 线路测速", "url": lg_m.group(1)})
         options["reply_markup"] = {"inline_keyboard": [row]}

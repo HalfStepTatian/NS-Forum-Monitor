@@ -28,7 +28,8 @@ services:
     #   PF_SEND_INTERVAL: "1.2"
     #   PF_ALLOW_PRIVATE_URLS: "false"
     #   PF_NOTIFY_STYLE: "card"          # card=精简卡片+抢购按钮，detail=详细卡片
-    #   PF_RESTOCK_COOLDOWN: "60"        # 同款补货防抖冷却秒数（0 关闭）
+    #   PF_NOTIFY_SOLDOUT: "true"        # VPS 售罄时同步发送通知
+    #   PF_RESTOCK_COOLDOWN: "60"        # 同款补货/售罄防抖冷却秒数（0 关闭）
     #   PF_QUIET_HOURS: ""               # 静音时段，如 "23:00-07:00"
     #   PF_QUIET_MUTE_RESTOCK: "false"   # 静音时段是否同时延后补货提醒
     #   PF_HEALTH_ALERT: "true"          # 连续 5 次异常自动告警及恢复通知

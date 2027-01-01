@@ -2,6 +2,7 @@
 !watch.py
 !settings.py
 !bots.py
+!history.py
 !labels.py
 !core.py
 !Dockerfile

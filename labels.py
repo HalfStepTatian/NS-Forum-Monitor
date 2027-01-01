@@ -241,6 +241,74 @@ def decorate(p):
     return p
 
 
+GENERIC_REGIONS = [
+    ("HKG", "香港", ("hkg", "hong kong", "hongkong", "香港", "hk.")),
+    ("TYO", "东京", ("tyo", "tokyo", "nrt", "东京", "jp.")),
+    ("OSA", "大阪", ("osa", "osaka", "kix", "大阪")),
+    ("SIN", "新加坡", ("sin", "sgp", "singapore", "新加坡", "sg.")),
+    ("LAX", "洛杉矶", ("lax", "los angeles", "losangeles", "洛杉矶")),
+    ("SJC", "圣何塞", ("sjc", "san jose", "sanjose", "圣何塞")),
+    ("SEA", "西雅图", ("sea", "seattle", "西雅图")),
+    ("NYC", "纽约", ("nyc", "ewr", "new york", "newyork", "纽约")),
+    ("DAL", "达拉斯", ("dal", "dallas", "达拉斯")),
+    ("MIA", "迈阿密", ("mia", "miami", "迈阿密")),
+    ("FRA", "法兰克福", ("fra", "frankfurt", "法兰克福")),
+    ("AMS", "阿姆斯特丹", ("ams", "amsterdam", "阿姆斯特丹")),
+    ("LON", "伦敦", ("lon", "lhr", "london", "伦敦")),
+    ("SEL", "首尔", ("sel", "icn", "seoul", "首尔")),
+    ("TPE", "台北", ("tpe", "taipei", "taiwan", "台北", "台湾")),
+    ("SYD", "悉尼", ("syd", "sydney", "悉尼")),
+    ("YYZ", "多伦多", ("yyz", "toronto", "多伦多")),
+    ("CDG", "巴黎", ("cdg", "paris", "巴黎")),
+]
+
+GENERIC_ROUTES = [
+    ("CN2 GIA", ("cn2 gia", "cn2-gia", "cn2gia")),
+    ("CN2", ("cn2",)),
+    ("CMIN2", ("cmin2",)),
+    ("AS9929", ("as9929", "9929")),
+    ("AS4837", ("as4837", "4837")),
+    ("SoftBank", ("softbank", "软银")),
+    ("IIJ", ("iij",)),
+    ("BGP", ("bgp",)),
+    ("EPYC", ("epyc",)),
+    ("NVMe", ("nvme",)),
+]
+
+
+def enrich_generic(p):
+    """Enrich generic StockPing products with Chinese city and route/hardware tags."""
+    hay = " ".join(str(p.get(k) or "") for k in ("title", "network", "region", "specs", "body")).lower()
+    tags = list(p.get("tags") or [])
+    existing_lower = {t.lower() for t in tags}
+
+    def add_tag(tag):
+        if tag and tag.lower() not in existing_lower:
+            tags.append(tag)
+            existing_lower.add(tag.lower())
+
+    for code, city, keys in GENERIC_REGIONS:
+        if any(k in hay for k in keys):
+            p["region"] = code
+            add_tag(city)
+            break
+
+    matched_gia = False
+    for label, keys in GENERIC_ROUTES:
+        if label == "CN2" and matched_gia:
+            continue
+        if any(k in hay for k in keys):
+            if label == "CN2 GIA":
+                matched_gia = True
+            add_tag(label)
+
+    p["tags"] = tags
+    extra_text = " ".join(tags)
+    if extra_text and extra_text not in (p.get("body") or ""):
+        p["body"] = (str(p.get("body") or "") + " " + extra_text).strip()
+    return p
+
+
 def read_json(raw,stamp):
     d=json.loads(raw)
     if d.get('ok') is not True or not d.get('items') or len(d['items'])!=d.get('count'):

@@ -27,6 +27,11 @@ services:
     #   PF_HTTP_TIMEOUT: "18"
     #   PF_SEND_INTERVAL: "1.2"
     #   PF_ALLOW_PRIVATE_URLS: "false"
+    #   PF_NOTIFY_STYLE: "card"          # card=精简卡片+抢购按钮，detail=详细卡片
+    #   PF_RESTOCK_COOLDOWN: "60"        # 同款补货防抖冷却秒数（0 关闭）
+    #   PF_QUIET_HOURS: ""               # 静音时段，如 "23:00-07:00"
+    #   PF_QUIET_MUTE_RESTOCK: "false"   # 静音时段是否同时延后补货提醒
+    #   PF_HEALTH_ALERT: "true"          # 连续 5 次异常自动告警及恢复通知
     #   PF_ENV_OVERRIDE: "false"
     pids_limit: 64
     mem_limit: 256m

@@ -189,6 +189,10 @@ class ConsoleTests(unittest.TestCase):
                     app.settings.reset_web(root)
                     with patch.dict(os.environ, {}, clear=True):
                         app.apply_runtime()
+                    app.w.RESTOCK_COOLDOWN = 0
+                    app.w.QUIET_HOURS = ""
+                    app.w.QUIET_MUTE_RESTOCK = False
+                    app.HEALTH_ALERT = True
 
     def test_multi_bot_routing_and_independent_throttle(self):
         tok1 = "111111:aaaaaaaaaaaaaaaaaaaaaaaa"
@@ -268,6 +272,86 @@ class ConsoleTests(unittest.TestCase):
                     app.deliver({"id": "dmit", "name": "DMIT"}, threading.Event(), fan, root/"s-fan.json", 0, 0)
                 self.assertEqual(fan["pending"], [])
                 self.assertEqual(sent, [(b1["id"], "fanout"), (b2["id"], "fanout")])
+
+    def test_healthz_quiet_hours_health_alert_and_history_api(self):
+        tok = "111111:aaaaaaaaaaaaaaaaaaaaaaaa"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.multiple(
+                app, root=root, ADMIN=root/"admin.json", BOT=root/"bot.json", CONFIG=root/"sites.json",
+                sessions={}, pairing={}, send_after=0, send_after_map={}, site_health={},
+                HEALTH_ALERT=True, events=app.collections.deque(maxlen=200),
+            ):
+                sid = app.api("login", {"first": True, "password": "v6-console-test-pass"}, "")["cookie"]
+                with patch.object(app.c, "tg", return_value={"username": "alertbot"}), patch.object(app.c, "send"):
+                    app.api("pair_direct", {"token": tok, "chat_id": "123", "label": "主机器人"}, sid)
+
+                # GET /healthz returns 200 JSON without secrets
+                server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                self.addCleanup(server.server_close)
+                self.addCleanup(server.shutdown)
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                conn.request("GET", "/healthz")
+                resp = conn.getresponse()
+                body = resp.read().decode("utf-8")
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                data = json.loads(body)
+                self.assertTrue(data["ok"])
+                self.assertEqual(data["bots_count"], 1)
+                self.assertNotIn(tok, body)
+                self.assertNotIn("chat_id", body)
+
+                # Quiet hours defer non-restock, allow restock by default, defer both when quiet_mute_restock=True
+                ns_state = {"pending": ["ns-msg"]}
+                dm_state = {"pending": ["dm-msg"]}
+                with patch.object(app.w, "in_quiet_hours", return_value=True), \
+                     patch.object(app.w, "QUIET_MUTE_RESTOCK", False), \
+                     patch.object(app.c, "send") as snd:
+                    app.deliver({"id": "ns", "name": "NS", "type": "nodeseek"}, threading.Event(), ns_state, root/"ns.json", 0, 0)
+                    self.assertEqual(ns_state["pending"], ["ns-msg"])
+                    self.assertEqual(snd.call_count, 0)
+                    app.deliver({"id": "dmit", "name": "DMIT", "type": "dmit"}, threading.Event(), dm_state, root/"dm.json", 0, 0)
+                    self.assertEqual(dm_state["pending"], [])
+                    self.assertEqual(snd.call_count, 1)
+
+                dm_state2 = {"pending": ["dm-msg-2"]}
+                app.send_after_map.clear()
+                with patch.object(app.w, "in_quiet_hours", return_value=True), \
+                     patch.object(app.w, "QUIET_MUTE_RESTOCK", True), \
+                     patch.object(app.c, "send") as snd:
+                    app.deliver({"id": "dmit", "name": "DMIT", "type": "dmit"}, threading.Event(), dm_state2, root/"dm2.json", 0, 0)
+                    self.assertEqual(dm_state2["pending"], ["dm-msg-2"])
+                    self.assertEqual(snd.call_count, 0)
+
+                # Health alerts trigger once at threshold=5 and send recovery once
+                sent_alerts = []
+                done = threading.Event()
+                def capture(_, msg):
+                    sent_alerts.append(msg)
+                    if len(sent_alerts) >= 2:
+                        done.set()
+                site = {"id": "s1", "name": "测试站点"}
+                with patch.object(app.c, "send", side_effect=capture):
+                    for _ in range(6):
+                        app.notify_health(site, True, "HTTP 502")
+                    app.time.sleep(0.1)
+                    self.assertEqual(len(sent_alerts), 1)
+                    self.assertIn("异常告警", sent_alerts[0])
+                    app.notify_health(site, False)
+                    app.notify_health(site, False)
+                    done.wait(timeout=2)
+                self.assertEqual(len(sent_alerts), 2)
+                self.assertIn("已恢复", sent_alerts[1])
+
+                # History exposed in status and cleared by history_clear
+                app.history.record(root, site, {"id": "1", "title": "Plan A", "price": "$5", "tags": []}, action="restock", notified=True, via="实时")
+                st = app.api("status", {}, sid)
+                self.assertEqual(len(st["restock_history"]), 1)
+                self.assertEqual(st["restock_history"][0]["title"], "Plan A")
+                app.api("history_clear", {}, sid)
+                self.assertEqual(app.api("status", {}, sid)["restock_history"], [])
 
 
 if __name__=="__main__":

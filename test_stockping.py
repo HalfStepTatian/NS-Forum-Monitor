@@ -307,3 +307,19 @@ class EnhancedDMITTests(unittest.TestCase):
         p = sp.plan_for(vps_site, ev)
         self.assertTrue(p['available'])
         self.assertEqual(p['id'], '250')
+
+    def test_generic_region_and_route_enrichment(self):
+        now_iso = sp.dt.datetime.now(sp.w.TZ).isoformat()
+        bwh_site = dict(id='bwh', name='搬瓦工', type='stockping', merchant='bwh', mode='all', interval=120, include=[], exclude=[])
+        prod = dict(
+            id='bwh:99', merchant='bwh', merchant_name='BandwagonHost', line='CN2 GIA-E',
+            name='Los Angeles DC6 EPYC NVMe', status='in_stock', in_stock=True, stock_qty=2, unlimited=False,
+            spec=dict(cpu=2, ram_mb=1024, disk_gb=20, port_mbps=2500, traffic_gb=1000, traffic_unlimited=False),
+            price=dict(text='$49.99/季'), url='https://bwh81.net/cart.php?a=add&pid=99',
+            last_checked=now_iso,
+        )
+        rows = sp.normalize(bwh_site, [prod])
+        self.assertEqual(rows[0]['region'], 'LAX')
+        for tag in ('洛杉矶', 'CN2 GIA', 'EPYC', 'NVMe'):
+            self.assertIn(tag, rows[0]['tags'])
+        self.assertNotIn('CN2', rows[0]['tags'])

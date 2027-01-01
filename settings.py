@@ -20,6 +20,10 @@ SPEC = [
     ("ppf_official_url", "PF_PPF_OFFICIAL_URL", "url", "https://www.ppflight.com/api/public/v1/stock", None, None),
     ("nodeseek_rss", "PF_NODESEEK_RSS", "url", "https://rss.nodeseek.com/", None, None),
     ("notify_style", "PF_NOTIFY_STYLE", "choice", "card", ("card", "detail"), None),
+    ("restock_cooldown", "PF_RESTOCK_COOLDOWN", "int", 60, 0, 86400),
+    ("quiet_hours", "PF_QUIET_HOURS", "quiet", "", None, None),
+    ("quiet_mute_restock", "PF_QUIET_MUTE_RESTOCK", "bool", False, None, None),
+    ("health_alert", "PF_HEALTH_ALERT", "bool", True, None, None),
 ]
 
 SPEC_BY_KEY = {item[0]: item for item in SPEC}
@@ -77,6 +81,18 @@ def validate_value(key, val):
         s = str(val or "").strip().lower()
         if s not in lo:
             raise c.Problem(f"{env_name} 应为 {' / '.join(lo)}")
+        return s
+    if kind == "quiet":
+        import re
+        s = str(val or "").strip()
+        if not s:
+            return ""
+        m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", s)
+        if not m:
+            raise c.Problem(f"{env_name} 格式应为 HH:MM-HH:MM（如 23:00-07:00）或留空")
+        sh, sm, eh, em = map(int, m.groups())
+        if sh * 60 + sm == eh * 60 + em:
+            raise c.Problem(f"{env_name} 格式应为 HH:MM-HH:MM（如 23:00-07:00）或留空")
         return s
     raise c.Problem("不支持的配置类型：" + kind)
 

@@ -61,6 +61,29 @@ class SettingsTests(unittest.TestCase):
         self.assertIn('# PF_ADMIN_PASSWORD:', snippet)
         self.assertIn('# PF_TG_TOKEN:', snippet)
 
+    def test_v6_settings_validation(self):
+        self.assertEqual(settings.validate_value("quiet_hours", ""), "")
+        self.assertEqual(settings.validate_value("quiet_hours", "23:00-07:00"), "23:00-07:00")
+        self.assertEqual(settings.validate_value("quiet_hours", "01:30-06:00"), "01:30-06:00")
+        for bad in ("25:00-07:00", "23:00-23:00", "bad", "9:00-18:00"):
+            with self.assertRaises(c.Problem, msg=bad):
+                settings.validate_value("quiet_hours", bad)
+        self.assertEqual(settings.validate_value("restock_cooldown", 120), 120)
+        with self.assertRaises(c.Problem):
+            settings.validate_value("restock_cooldown", -1)
+        self.assertFalse(settings.validate_value("quiet_mute_restock", "false"))
+        self.assertTrue(settings.validate_value("health_alert", "true"))
+        snippet = settings.compose_env_snippet({
+            "restock_cooldown": 60,
+            "quiet_hours": "23:00-07:00",
+            "quiet_mute_restock": False,
+            "health_alert": True,
+        })
+        self.assertIn('PF_RESTOCK_COOLDOWN: "60"', snippet)
+        self.assertIn('PF_QUIET_HOURS: "23:00-07:00"', snippet)
+        self.assertIn('PF_QUIET_MUTE_RESTOCK: "false"', snippet)
+        self.assertIn('PF_HEALTH_ALERT: "true"', snippet)
+
 
 if __name__ == "__main__":
     unittest.main()

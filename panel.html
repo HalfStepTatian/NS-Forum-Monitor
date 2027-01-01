@@ -282,9 +282,17 @@ main{max-width:1600px;margin:18px auto 0;padding:0 18px}
 .sfield-check{flex-direction:row;align-items:center;justify-content:space-between}
 .sfield-check label{margin:0;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:650}
 
-/* Logs */
-.logTools{grid-template-columns:1fr 1fr 2fr auto;margin-top:14px}
-#logs{border:1px solid var(--line);border-radius:14px;background:var(--glass-soft);overflow:auto;max-height:66vh}
+/* Logs & History */
+.logTools,.histTools{display:grid;gap:10px;grid-template-columns:1fr 1fr 2fr auto;margin-top:14px}
+#logs,#histList{border:1px solid var(--line);border-radius:14px;background:var(--glass-soft);overflow:auto;max-height:66vh}
+.hist-row{display:grid;grid-template-columns:152px 72px 108px minmax(0,1fr) 110px 84px;gap:10px;align-items:center;padding:12px 15px;font-size:13px}
+.hist-row+.hist-row{border-top:1px solid var(--line)}
+.hist-row time{font-family:Consolas,monospace;color:var(--muted);font-size:12px}
+.hist-title{display:flex;flex-direction:column;gap:4px;min-width:0}
+.hist-title a,.hist-title strong{font-weight:650;color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist-title a:hover{color:var(--brand)}
+.hist-tags{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.quick-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding:11px 13px;border-radius:14px;background:var(--glass-soft);border:1px solid var(--line)}
 .logEntry+.logEntry{border-top:1px solid var(--line)}
 .logEntry summary{display:grid;grid-template-columns:158px 120px 60px minmax(0,1fr) 18px;gap:12px;align-items:center;padding:12px 15px;cursor:pointer;list-style:none;font-size:13px}
 .logEntry summary::after{content:"＋";color:var(--muted)}.logEntry[open] summary::after{content:"−"}
@@ -316,8 +324,9 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
 @media(max-width:860px){
   .topbar-inner{border-radius:20px;flex-wrap:wrap;padding:10px}
   #navStrip{order:3;width:100%;justify-content:flex-start}
-  #tools,.logTools{grid-template-columns:1fr 1fr}
+  #tools,.logTools,.histTools{grid-template-columns:1fr 1fr}
   .plan-row{grid-template-columns:1fr auto}
+  .hist-row{grid-template-columns:1fr auto auto}.hist-row .hist-title{grid-column:1/-1;grid-row:2}.hist-row .hist-tags{grid-column:1/-1}
   .logEntry summary{grid-template-columns:1fr 1fr 56px 18px}.logEntry summary span{grid-column:1/-1;grid-row:2}
   #recentList>div{grid-template-columns:70px 1fr auto}#recentList .preview{grid-column:1/-1;grid-row:2}
 }
@@ -339,6 +348,7 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
       <button data-page="1">NS 论坛</button>
       <button data-page="2">DMIT 补货</button>
       <button data-page="3">PPF 补货</button>
+      <button data-page="8">补货历史</button>
       <button data-page="4">站点与规则</button>
       <button data-page="5">TG 机器人</button>
       <button data-page="6">系统设置</button>
@@ -449,6 +459,20 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
       <div id="recentList"></div>
     </section>
 
+    <section id="restockHistory" class="glass page-anim" hidden>
+      <div class="sec-head">
+        <div><h2>补货历史时间线</h2><p class="muted" style="margin-top:4px">持久化保存最近 300 条补货与售罄变动（重启容器不丢失）</p></div>
+        <div class="row-start"><small id="histCount"></small><button class="red sm" id="clearHist">清空历史</button></div>
+      </div>
+      <div class="histTools">
+        <select id="histSite" aria-label="历史站点"><option value="">全部商家 / 站点</option></select>
+        <select id="histAction" aria-label="历史动作"><option value="">全部变动</option><option value="restock">仅补货</option><option value="soldout">仅售罄</option></select>
+        <input id="histSearch" aria-label="搜索历史" placeholder="搜索型号、PID、价格、标签或来源">
+        <button class="light sm" id="resetHistFilter">重置筛选</button>
+      </div>
+      <div id="histList" style="margin-top:12px"></div>
+    </section>
+
     <section id="config" class="glass page-anim" hidden>
       <div class="sec-head">
         <h2>监控站点与路由规则</h2>
@@ -459,6 +483,14 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
         </div>
       </div>
       <p class="muted">每个站点可独立指定推送到哪一个 Telegram 机器人（例如 NodeSeek 走 1 号，DMIT / PPF 走 2 号），也可通过 <code>PF_SITES_JSON</code> 初始化。</p>
+      <div class="quick-bar" id="quickMerchants">
+        <small>一键添加热门商家：</small>
+        <button type="button" class="light sm" data-qm="vps" data-qn="V.PS">＋ V.PS</button>
+        <button type="button" class="light sm" data-qm="bwh" data-qn="搬瓦工">＋ 搬瓦工 (BWH)</button>
+        <button type="button" class="light sm" data-qm="gomami" data-qn="GoMami">＋ GoMami</button>
+        <button type="button" class="light sm" data-qm="spartan" data-qn="斯巴达">＋ 斯巴达</button>
+        <button type="button" class="light sm" data-qm="racknerd" data-qn="RackNerd">＋ RackNerd</button>
+      </div>
       <div id="cards" class="grid-cards"></div>
     </section>
 
@@ -642,6 +674,10 @@ const BOARD_ICON={
 const SETTINGS_GROUPS=[
   {title:'基础与通知',items:[
     {key:'notify_style',label:'补货通知卡片样式',type:'select',options:[['card','精简卡片 + 底部抢购按钮（推荐）'],['detail','经典详细卡片']]},
+    {key:'restock_cooldown',label:'同款补货防抖冷却（秒）',type:'number',step:'10'},
+    {key:'quiet_hours',label:'静音时段（如 23:00-07:00，留空关闭）',type:'text',placeholder:'例如 23:00-07:00，留空关闭'},
+    {key:'quiet_mute_restock',label:'静音时段同时延后补货提醒',type:'bool'},
+    {key:'health_alert',label:'站点连续 5 次异常自动告警与恢复通知',type:'bool'},
     {key:'tz_offset',label:'时区偏移（UTC 小时）',type:'number',step:'1'},
     {key:'send_interval',label:'Telegram 发送间隔（秒）',type:'number',step:'0.1'},
     {key:'max_pending',label:'单站点待发队列上限',type:'number',step:'1'},
@@ -836,21 +872,28 @@ function selectShop(next){
   merchant=next;for(const k of stockFilters)$(k).value=filtersByShop[merchant]?.[k]||'';
 }
 function navigate(i){
-  view=i;navButtons.forEach((b,j)=>b.classList.toggle('selected',j===i));
-  $('heading').textContent=i===0?'监控概览':navButtons[i].textContent;
+  view=i;
+  const activeBtn=navButtons.find(b=>Number(b.dataset.page)===i);
+  navButtons.forEach(b=>b.classList.toggle('selected',Number(b.dataset.page)===i));
+  $('heading').textContent=i===0?'监控概览':(activeBtn?activeBtn.textContent:'监控概览');
   $('hero').hidden=i!==0;$('numbers').hidden=i!==0;$('recent').hidden=i!==0;
   if(i===2||i===3)selectShop(i===3?'ppf':'dmit');
   $('stockTabs').hidden=i!==0;$('split').hidden=i>3;$('split').classList.toggle('single',i!==0);
   $('stock').hidden=i===1;$('forum').hidden=i>1;
+  $('restockHistory').hidden=i!==8;
   $('config').hidden=i!==4;$('telegram').hidden=i!==5;$('settingsSection').hidden=i!==6;$('history').hidden=i!==7;
   $('more').hidden=i!==0;
-  if(state.sites){if(i===6)renderSettings();renderStock();renderPosts()}
+  if(state.sites){if(i===6)renderSettings();if(i===8)renderHistory();renderStock();renderPosts()}
   window.scrollTo({top:0,behavior:'smooth'})
 }
-navButtons.forEach((b,i)=>b.onclick=()=>navigate(i));navigate(0);
+navButtons.forEach(b=>b.onclick=()=>{
+  const p=Number(b.dataset.page);
+  if(p===2||p===3)stockSiteId='';
+  navigate(p)
+});navigate(0);
 function stockSites(){return (state.sites||[]).filter(s=>['dmit','ppf','stockping'].includes(s.type))}
 function shop(type=merchant){
-  if(view===0&&stockSiteId){
+  if((view===0||view===2)&&stockSiteId){
     const hit=stockSites().find(s=>s.id===stockSiteId);
     if(hit)return hit
   }
@@ -922,7 +965,7 @@ on('pro',()=>{el.allow_re.value=el.type.value==='ppf'?'GLIDE|LIFT':String.raw`^L
 on('clearRe',()=>{el.allow_re.value='';el.deny_re.value=''});
 
 function renderStock(){
-  const s=shop(),isPPF=(s?.type||merchant)==='ppf',isDmit=(s?.type||merchant)==='dmit',brand=(s?.name||merchant.toUpperCase());
+  const s=shop(),isPPF=(s?.type||merchant)==='ppf',isDmit=(s?.type||merchant)==='dmit',isSP=(s?.type||merchant)==='stockping',brand=(s?.name||merchant.toUpperCase());
   const rows=state.latest?.[s?.id]||[],live=rows.filter(p=>p.available&&!p.reason).length,tracked=rows.filter(p=>!p.reason).length;
   for(const [type,id,barId] of [['dmit','inventory','barDm'],['ppf','ppfInventory','barPpf']]){
     const task=(state.sites||[]).find(x=>x.type===type&&x.enabled!==false)||(state.sites||[]).find(x=>x.type===type);
@@ -954,7 +997,7 @@ function renderStock(){
     bar.append(news,diag)
   }
   for(const k of ['region','network']){
-    const opts=isPPF?[['',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?p.tags[0]+' '+p.region:p.network==='SCRAP'?'边角料':p.network])).entries()].sort()]:originalOptions[k];
+    const opts=(isPPF||isSP)?[['',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?(isPPF?p.tags[0]+' '+p.region:p.region):(p.network==='SCRAP'?'边角料':p.network)])).entries()].filter(([v])=>v).sort()]:originalOptions[k];
     optionsFor(k,opts)
   }
   $('stockInfo').textContent=!s?'未配置 '+brand:('推送至 '+siteReceiversText(s)+' · 每 '+s.interval+' 秒 · 关注 '+tracked+'/'+rows.length+' · 有货 '+live);
@@ -1146,6 +1189,7 @@ function renderSettings(){
       }else{
         const head=node('div','','row');head.append(node('b',item.label),node('span',srcText,'pill '+srcCls));
         const inp=node('input');inp.name=item.key;inp.type=item.type;inp.value=vals[item.key]??'';inp.disabled=locked;
+        if(item.placeholder)inp.placeholder=item.placeholder;
         if(item.step)inp.step=item.step;if(m.min!==null&&m.min!==undefined)inp.min=m.min;if(m.max!==null&&m.max!==undefined)inp.max=m.max;
         box.append(head,inp,node('span',m.env||'','pill mono'))
       }
@@ -1166,6 +1210,57 @@ on('saveSettingsBtn',async()=>{
 on('resetSettings',async()=>{if(!confirm('恢复为环境变量 / 默认值？'))return;notify((await api('settings_reset')).message);await refresh();renderSettings()});
 on('toggleSnippet',()=>{$('envSnippetBox').hidden=!$('envSnippetBox').hidden});
 on('copySnippet',async()=>{await navigator.clipboard.writeText($('envSnippetPre').textContent);notify('已复制环境变量模板')});
+
+function renderHistory(){
+  const list=state.restock_history||[],host=$('histList'),siteSel=$('histSite');
+  const action=$('histAction').value,q=$('histSearch').value.trim().toLowerCase();
+  const old=siteSel.value,siteOpts=[...new Set(list.map(x=>x.merchant||x.site_name).filter(Boolean))];
+  siteSel.replaceChildren(new Option('全部商家 / 站点',''),...siteOpts.map(m=>new Option(m,m)));
+  if(siteOpts.includes(old))siteSel.value=old;
+  const shown=list.filter(x=>{
+    if(siteSel.value&&(x.merchant||x.site_name)!==siteSel.value)return false;
+    if(action&&x.action!==action)return false;
+    if(q){
+      const hay=[x.merchant,x.site_name,x.title,x.pid,x.price,x.via,x.reason,...(x.tags||[])].join(' ').toLowerCase();
+      if(!hay.includes(q))return false
+    }
+    return true
+  });
+  $('histCount').textContent='显示 '+shown.length+' / '+list.length+' 条';
+  if(!shown.length){
+    host.replaceChildren(node('p',list.length?'当前筛选条件下暂无匹配记录。':'暂无补货或售罄历史记录，有库存变动时会自动持久化到这里。','hint'));
+    return
+  }
+  host.replaceChildren(...shown.map(x=>{
+    const row=node('div','','hist-row');
+    const isUp=x.action==='restock';
+    const actBadge=node('span',isUp?'补货':'售罄','status-badge '+(isUp?'on':'off'));
+    const mBadge=node('span',x.merchant||x.site_name||'VPS','pill');
+    const titleBox=node('div','','hist-title');
+    if(x.link){
+      const a=node('a',(x.title||('PID '+x.pid))+' ↗');
+      a.href=x.link;a.target='_blank';a.rel='noopener noreferrer';titleBox.append(a)
+    }else{
+      titleBox.append(node('strong',x.title||('PID '+x.pid)))
+    }
+    const tags=node('div','','hist-tags');
+    if(x.pid)tags.append(node('span','PID '+x.pid,'pill muted'));
+    for(const t of (x.tags||[]).slice(0,4))tags.append(node('span',t,'pill muted'));
+    if(x.via)tags.append(node('span',x.via,'pill'));
+    if(!x.notified&&x.reason)tags.append(node('span',x.reason,'pill amber'));
+    titleBox.append(tags);
+    const price=node('b',x.price||'—');
+    const pushBadge=node('span',x.notified?'已推送':'未推送','pill '+(x.notified?'good':'muted'));
+    row.append(node('time',x.ts||''),actBadge,mBadge,titleBox,price,pushBadge);
+    return row
+  }))
+}
+for(const id of ['histSite','histAction','histSearch'])$(id).oninput=renderHistory;
+on('resetHistFilter',()=>{$('histSite').value='';$('histAction').value='';$('histSearch').value='';renderHistory()});
+on('clearHist',async()=>{if(!confirm('确定清空所有持久化补货历史记录？'))return;notify((await api('history_clear')).message);await refresh()});
+for(const btn of $('quickMerchants').querySelectorAll('[data-qm]')){
+  btn.onclick=()=>edit({type:'stockping',merchant:btn.dataset.qm,name:btn.dataset.qn+' 补货',interval:120,mode:'all',enabled:true})
+}
 
 function recent(){
   const box=$('recentList');
@@ -1226,14 +1321,20 @@ async function refresh(){
     }
     const statLine=node('small',(state.stats[s.id]||[]).join(' ')||'等待检查');
     const acts=node('div','','row-start');
-    for(const [t,cls,f] of [
+    const buttons=[];
+    if(['dmit','ppf','stockping'].includes(s.type)){
+      buttons.push(['查看库存','light sm',()=>{stockSiteId=s.id;merchant=s.type;navigate(s.type==='ppf'?3:2)}])
+    }
+    buttons.push(
       ['编辑规则','light sm',()=>edit(s)],
       [enabled?'暂停':'启用','light sm',()=>save({...s,enabled:!enabled},s.id)],
       ['移除','red sm',async()=>{if(confirm('移除站点「'+s.name+'」？')){await api('remove',{id:s.id});await refresh()}}]
-    ]){const b=node('button',t,cls);b.onclick=async()=>{try{await f()}catch(e){notify(e.message)}};acts.append(b)}
+    );
+    for(const [t,cls,f] of buttons){const b=node('button',t,cls);b.onclick=async()=>{try{await f()}catch(e){notify(e.message)}};acts.append(b)}
     card.append(head,pills,statLine,acts);return card
   }));
   if(view===6&&!modal.open&&document.activeElement?.form?.id!=='settingsForm')renderSettings();
+  if(view===8)renderHistory();
   if(!pausedLogs)renderLogs()
 }
 

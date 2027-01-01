@@ -301,6 +301,42 @@ class Tests(unittest.TestCase):
         if self.clock>5250:
             raise KeyboardInterrupt
 
+    def test_restock_cooldown_and_quiet_hours(self):
+        import datetime as dt
+        s = dict(id="dmit", name="DMIT", type="dmit", mode="all", include=[], exclude=[], interval=120)
+        off = dict(id="1", title="LAX.Pro", price="$10", available=False, body="", link="https://example.org", date="now", tags=[], mapping="m")
+        on = dict(off, available=True)
+        state = {}
+        with patch.object(w, "RESTOCK_COOLDOWN", 180), patch.object(w.time, "time", return_value=1000.0):
+            w.update(s, [off], state)
+            w.update(s, [on], state)
+            self.assertEqual(len(state["pending"]), 1)
+            w.update(s, [off], state)
+        # Within cooldown window -> suppressed
+        with patch.object(w, "RESTOCK_COOLDOWN", 180), patch.object(w.time, "time", return_value=1050.0):
+            w.update(s, [on], state)
+            self.assertEqual(len(state["pending"]), 1)
+            w.update(s, [off], state)
+        # After cooldown expires -> notifies again
+        with patch.object(w, "RESTOCK_COOLDOWN", 180), patch.object(w.time, "time", return_value=1200.0):
+            w.update(s, [on], state)
+            self.assertEqual(len(state["pending"]), 2)
+
+        # Same-day quiet hours
+        with patch.object(w, "QUIET_HOURS", "01:00-07:30"):
+            self.assertTrue(w.in_quiet_hours(dt.datetime(2027, 1, 1, 1, 0, tzinfo=w.TZ)))
+            self.assertTrue(w.in_quiet_hours(dt.datetime(2027, 1, 1, 7, 29, tzinfo=w.TZ)))
+            self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 7, 30, tzinfo=w.TZ)))
+            self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 12, 0, tzinfo=w.TZ)))
+        # Cross-midnight quiet hours
+        with patch.object(w, "QUIET_HOURS", "23:00-07:00"):
+            self.assertTrue(w.in_quiet_hours(dt.datetime(2027, 1, 1, 23, 15, tzinfo=w.TZ)))
+            self.assertTrue(w.in_quiet_hours(dt.datetime(2027, 1, 1, 3, 0, tzinfo=w.TZ)))
+            self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 7, 0, tzinfo=w.TZ)))
+            self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 22, 59, tzinfo=w.TZ)))
+        with patch.object(w, "QUIET_HOURS", ""):
+            self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 3, 0, tzinfo=w.TZ)))
+
 
 if __name__=="__main__":
     unittest.main()

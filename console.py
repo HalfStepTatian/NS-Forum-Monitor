@@ -17,6 +17,7 @@ import stockping as sp
 import core as c
 import settings
 import bots
+import history
 
 guard = threading.RLock()
 outbox = threading.Lock()
@@ -32,6 +33,10 @@ running = {}
 pairing = {}
 send_after = 0
 send_after_map = {}
+STARTED_AT = time.time()
+HEALTH_ALERT = True
+HEALTH_THRESHOLD = 5
+site_health = {}
 SESSION_TTL = 43200
 SEND_INTERVAL = 1.2
 PANEL_REFRESH = 10
@@ -44,7 +49,7 @@ BOT = root / "bot.json"
 
 
 def apply_runtime():
-    global SESSION_TTL, SEND_INTERVAL, PANEL_REFRESH, events
+    global SESSION_TTL, SEND_INTERVAL, PANEL_REFRESH, HEALTH_ALERT, events
     vals, meta = settings.resolve(root)
     with guard:
         w.TZ = w.dt.timezone(w.dt.timedelta(hours=vals["tz_offset"]))
@@ -63,6 +68,10 @@ def apply_runtime():
         SEND_INTERVAL = vals["send_interval"]
         PANEL_REFRESH = vals["panel_refresh"]
         w.NOTIFY_STYLE = vals["notify_style"]
+        w.RESTOCK_COOLDOWN = vals["restock_cooldown"]
+        w.QUIET_HOURS = vals["quiet_hours"]
+        w.QUIET_MUTE_RESTOCK = vals["quiet_mute_restock"]
+        HEALTH_ALERT = vals["health_alert"]
         if events.maxlen != vals["log_limit"]:
             events = collections.deque(events, maxlen=vals["log_limit"])
     return vals, meta
@@ -169,8 +178,85 @@ def problem(exc):
     return str(exc) if isinstance(exc, c.Problem) else type(exc).__name__
 
 
+def notify_health(site, failed, detail=""):
+    sid = site["id"]
+    send_msg = None
+    log_text = ""
+    log_kind = "异常"
+    with guard:
+        st = site_health.setdefault(sid, {"errors": 0, "alerted": False})
+        if failed:
+            st["errors"] += 1
+            if st["errors"] == HEALTH_THRESHOLD and not st["alerted"] and HEALTH_ALERT and bots.has_any(root, legacy_path=BOT):
+                st["alerted"] = True
+                log_text = f"连续失败 {st['errors']} 次，已发送异常告警"
+                send_msg = (
+                    f"⚠️ 探路者 · 站点异常告警\n"
+                    f"站点：{site['name']}\n"
+                    f"连续失败：{st['errors']} 次\n"
+                    f"原因：{detail or '未知错误'}\n"
+                    f"时间：{w.now()} 北京时间"
+                )
+        else:
+            was_alerted = st["alerted"]
+            st["errors"] = 0
+            st["alerted"] = False
+            if was_alerted and HEALTH_ALERT and bots.has_any(root, legacy_path=BOT):
+                log_kind = "发送"
+                log_text = "站点已恢复正常，已发送恢复通知"
+                send_msg = (
+                    f"✅ 探路者 · 站点已恢复\n"
+                    f"站点：{site['name']}\n"
+                    f"状态：读取已恢复正常\n"
+                    f"时间：{w.now()} 北京时间"
+                )
+    if send_msg:
+        log(site, log_text, log_kind, detail)
+        def _send():
+            try:
+                target = bots.resolve_bot(root, "", legacy_path=BOT)
+                c.send(target, send_msg)
+            except Exception as exc:
+                log(site, "健康告警推送失败 · " + problem(exc), "异常")
+        threading.Thread(target=_send, daemon=True).start()
+
+
+def health_payload():
+    with guard:
+        stream_summary = {
+            k: {
+                "status": v.get("status", ""),
+                "source": v.get("source", ""),
+                "pending": int(v.get("pending") or 0),
+                "plans": int(v.get("plans") or 0),
+                "reconnects": int(v.get("reconnects") or 0),
+                "heartbeat": v.get("heartbeat", ""),
+            }
+            for k, v in streams.items()
+        }
+        active_count = len(running)
+    try:
+        total_sites = len(configs())
+    except Exception:
+        total_sites = 0
+    try:
+        bots_count = len(bots.load_store(root, legacy_path=BOT)["items"])
+    except Exception:
+        bots_count = 0
+    return {
+        "ok": True,
+        "uptime_s": int(max(0, time.time() - STARTED_AT)),
+        "active_sites": active_count,
+        "total_sites": total_sites,
+        "bots_count": bots_count,
+        "streams": stream_summary,
+    }
+
+
 def deliver(s,stop,state,path,retry,failures):
     global send_after
+    if state.get("pending") and w.in_quiet_hours() and (s.get("type") not in w.STOCK_TYPES or w.QUIET_MUTE_RESTOCK):
+        return retry, failures
     if state.get("pending") and time.monotonic() >= retry:
         head = state["pending"][0]
         if isinstance(head, dict):
@@ -301,7 +387,13 @@ def stock_worker(s,stop,path,state):
                             p,sent=result
                             via='补漏' if item[2] else '实时'
                             action='补货' if p['available'] else '售罄'
-                            note='已入队' if sent else (w.reason(s,p) or ('已知有货' if p['available'] else '仅更新状态'))
+                            note='已入队' if sent else (w.reason(s,p) or ('冷却期内跳过' if p['available'] and w.RESTOCK_COOLDOWN > 0 else ('已知有货' if p['available'] else '仅更新状态')))
+                            history.record(
+                                root, s, p,
+                                action='restock' if p['available'] else 'soldout',
+                                notified=sent, via=via,
+                                reason='' if sent else note,
+                            )
                             log(s,f"{via} #{e['seq']} · {action} · {p['title']} · {note}","库存",p['event_time']+' 北京时间')
                             publish()
                 elif kind=='failed':
@@ -313,6 +405,7 @@ def stock_worker(s,stop,path,state):
                         feed.rows={k:dict(v,stale=True) for k,v in feed.rows.items()}
                         publish()
                     feed.info['warning']=item[1]
+                    notify_health(s, True, item[1])
                     log(s,('手动查询' if item[2] else '库存校准')+'失败 · '+item[1],"异常")
                 elif kind=='catalog':
                     feed.busy=False
@@ -320,7 +413,25 @@ def stock_worker(s,stop,path,state):
                     poll=time.monotonic()+s['interval']
                     if ppf:
                         poll=min(poll,sp.ppf_source.next_poll)
+                    had_stock='stock' in state
+                    prev_stock=dict(state.get('stock',{}))
+                    merge_ts=time.time()
                     valid,changed=feed.merge(state,rows,revision)
+                    if had_stock:
+                        cooldowns=state.get('cooldown',{})
+                        for p in valid:
+                            pid=p['id']
+                            if prev_stock.get(pid)==p['available']:
+                                continue
+                            if p['available']:
+                                matched=w.match(s,p)
+                                cooled=w.RESTOCK_COOLDOWN<=0 or float(cooldowns.get(pid,0))>=merge_ts
+                                sent=matched and cooled
+                                reason_txt='' if sent else (w.reason(s,p) or '冷却期内跳过')
+                                history.record(root,s,p,action='restock',notified=sent,via='快照校准',reason=reason_txt)
+                            else:
+                                history.record(root,s,p,action='soldout',notified=False,via='快照校准',reason='仅更新状态')
+                    notify_health(s, False)
                     count=snapshot(s,valid,state,manual)
                     if changed or count:
                         c.put(path,state)
@@ -370,10 +481,12 @@ def worker(s, stop):
                 more = "\n".join(("排除 · "+w.reason(s,p) if w.reason(s,p) else "匹配")+
                                  " · "+p["title"][:240] for p in rows[:50]) if s["type"]=="nodeseek" else ""
                 errors = 0
+                notify_health(s, False)
                 log(s, f"{detail} · 待发 {len(state['pending'])} 条 · {time.monotonic()-started:.2f} 秒 · 间隔 {delay} 秒","检查",more)
             except Exception as exc:
                 errors += 1
                 delay = max(delay, getattr(exc,"retry",0), min(900,30*2**min(errors,5)))
+                notify_health(s, True, problem(exc))
                 log(s, ("手动库存查询失败 · " if manual else "检查失败 · ")+f"{problem(exc)} · 连续 {errors} 次 · {delay} 秒后重试","异常")
             poll = time.monotonic() + delay
         retry,failures=deliver(s,stop,state,path,retry,failures)
@@ -463,6 +576,7 @@ def api(action, data, sid):
                         popular_merchants=sp.POPULAR_MERCHANTS,
                         settings=vals, settings_meta=meta, env_override=settings.env_override(),
                         env_snippet=settings.compose_env_snippet(vals),
+                        restock_history=history.load(root)[:150],
                         streams=streams.copy(), latest=latest.copy(), stats=stats.copy(), events=list(events), active=list(running))
         if action == "login":
             if ADMIN.exists():
@@ -503,6 +617,10 @@ def api(action, data, sid):
             apply_runtime()
             log(dict(id="system", name="系统设置"), "已恢复为环境变量 / 默认配置", "设置")
             return {"message": "已恢复为环境变量 / 默认值", "settings": vals, "settings_meta": meta}
+        if action == "history_clear":
+            history.clear(root)
+            log(dict(id="system", name="补货历史"), "已清空补货历史记录", "设置")
+            return {"message": "补货历史已清空"}
         if action == "bot_update":
             updated = bots.update_meta(
                 root,
@@ -740,10 +858,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.connection.settimeout(15)
-        if self.path=="/":
+        path = self.path.split("?", 1)[0]
+        if path == "/":
             self.reply(panel_bytes())
+        elif path == "/healthz":
+            self.reply(health_payload())
         else:
-            self.reply({},404)
+            self.reply({}, 404)
 
     def do_POST(self):
         try:

@@ -9,12 +9,13 @@
 | DMIT 补货 | StockPing 实时事件，每 120 秒校准快照，DMIT 中文网备用与交叉比对 | 地区、线路、型号、PID、价格关键词 |
 | DMIT 官方公告 | 每 300 秒直连 `dmit.news/feed.xml` 官方 RSS | 关键词筛选、检查间隔 |
 | PPF / PPFlight | 官方 API 每 15 秒检查，StockPing SSE 备用 | 中文标签、型号正则、关键词 |
+| 全网 47+ 商家 | `type="stockping"` 一键接入 V.PS、搬瓦工、GoMami、斯巴达、RackNerd 等 | 商家 ID、中文地区/线路标签、正则筛选 |
 | NodeSeek | 每 60 秒检查全站 RSS，首次跳过已有帖子 | 版块、作者、正文、VPS 出售模式 |
 | 其他网站 | 按需添加，示例默认关闭 | RSS、Atom、网页新链接、指定文字变化 |
 
 ## 用 Docker 镜像部署
 
-公开镜像为 `ghcr.io/halfsteptatian/pathfinder:latest`，可匿名拉取。当前支持 **Linux x86-64（amd64）与 ARM64（arm64）**，内置容器健康检查（`HEALTHCHECK`）及进程/内存资源上限。镜像内置默认站点，首次安装无需下载源码或准备配置目录。以下两种方式任选一种，避免重复通知。
+公开镜像为 `ghcr.io/halfsteptatian/pathfinder:latest`，可匿名拉取。当前支持 **Linux x86-64（amd64）与 ARM64（arm64）**，内置 `/healthz` 健康检查端点、`HEALTHCHECK` 及进程/内存资源上限。镜像内置默认站点，首次安装无需下载源码或准备配置目录。以下两种方式任选一种，避免重复通知。
 
 ### 方式一 · Docker Compose（推荐）
 
@@ -76,6 +77,11 @@ ssh -N -L 127.0.0.1:8179:127.0.0.1:8179 user@vps.example.com
 | `PF_SEND_INTERVAL` | `1.2` | Telegram 发送间隔（秒） | `0.5` 至 `30` |
 | `PF_MAX_PENDING` | `100` | 单站点待发队列上限 | `10` 至 `500` |
 | `PF_ALLOW_PRIVATE_URLS` | `false` | 允许监控内网地址 | 设为 `true` 后允许监控局域网/本地服务 |
+| `PF_NOTIFY_STYLE` | `card` | 补货通知卡片样式 | `card`（精简卡片+底部原生抢购/测速按钮）或 `detail`（详细卡片） |
+| `PF_RESTOCK_COOLDOWN` | `60` | 同款补货防抖冷却（秒） | `0` 至 `86400`，防止短时间内反复补货/售罄刷屏 |
+| `PF_QUIET_HOURS` | — | 静音时段 | `HH:MM-HH:MM`（支持跨午夜，如 `23:00-07:00`），留空关闭 |
+| `PF_QUIET_MUTE_RESTOCK` | `false` | 静音时段延后补货 | 默认 `false`（补货提醒穿透静音时段） |
+| `PF_HEALTH_ALERT` | `true` | 站点异常告警与恢复 | 连续失败 5 次向默认机器人发一次告警，恢复后发一次恢复通知 |
 | `PF_DMIT_STOCKPING_BASE` | `https://stockping.meowvps.com/v1/` | StockPing API 根地址 | 主源 API 根地址 |
 | `PF_DMIT_BACKUP_URL` | `https://stock.qixi.me/api/state` | DMIT 备用接口 | 备用源 API 地址 |
 | `PF_DMIT_NEWS_RSS` | `https://dmit.news/feed.xml` | DMIT 官方公告 RSS | 官方公告订阅地址 |
@@ -86,6 +92,12 @@ ssh -N -L 127.0.0.1:8179:127.0.0.1:8179 user@vps.example.com
 Telegram 绑定同时支持 **多机器人管理与按内容精准订阅**（每个机器人可独立设为「只接收选中的内容」，例如 2 号补货机器人只勾 `DMIT 补货` + `PPF 补货`，1 号机器人只勾 `NodeSeek`；支持多机器人同时订阅同一站点且各自独立限流）、**私聊链接配对** 与 **直填 Token & Chat ID**，也可通过 `PF_BOTS_JSON` 环境变量一次性初始化多个机器人。新建机器人只需在 Telegram 向 `@BotFather` 发送 `/newbot` 获取 Token，再到控制台点击「＋ 添加补货专用机器人」粘贴即可。
 
 NodeSeek 支持官网全部 13 个版块（日常、技术、情报、测评、交易、拼车、推广、生活、Dev、贴图、曝光、内版、沙盒）的可视化多选过滤与中英文别名兼容。
+
+## 健康检查与补货历史
+
+- **健康端点 `GET /healthz`**：返回服务运行时长、活跃站点数、机器人数量及各 SSE 流摘要（不含任何 Token、Chat ID、密码或敏感 URL），供 Docker `HEALTHCHECK` 与外部探针监控。
+- **补货历史时间线**：自动将最近 300 条补货/售罄变动持久化到数据卷 `/data/history.json`（容器重启不丢失），支持在 Web 控制台按商家、动作与关键词筛选或一键清空。
+- **防抖冷却与静音时段**：支持配置同款套餐补货冷却时间与跨午夜静音时段，静音期间非紧急消息仅暂缓不丢失。
 
 ## 升级与回滚
 

@@ -23,6 +23,9 @@ TZ = dt.timezone(dt.timedelta(hours=8))
 MAX_PENDING = 100
 ALLOW_PRIVATE_URLS = False
 NOTIFY_STYLE = "card"
+RESTOCK_COOLDOWN = 0
+QUIET_HOURS = ""
+QUIET_MUTE_RESTOCK = False
 STOCK_TYPES = ("dmit", "ppf", "stockping")
 NODESEEK_BOARDS = [
     {"slug": "daily", "name": "日常", "aliases": ["daily", "日常"]},
@@ -62,6 +65,24 @@ next_send = 0
 
 def now():
     return dt.datetime.now(TZ).strftime("%Y-%m-%d %H:%M")
+
+
+def in_quiet_hours(now_dt=None):
+    raw = str(QUIET_HOURS or "").strip()
+    if not raw:
+        return False
+    m = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", raw)
+    if not m:
+        return False
+    sh, sm, eh, em = map(int, m.groups())
+    start, end = sh * 60 + sm, eh * 60 + em
+    if start == end:
+        return False
+    t = now_dt if now_dt is not None else dt.datetime.now(TZ)
+    cur = t.hour * 60 + t.minute
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end
 
 
 def url_ok(url):
@@ -424,7 +445,17 @@ def update(s, rows, state):
             if stock.get(pid) == available:
                 continue
             if not initial and available and match(s, plan):
-                pending.append(message(s, plan))
+                if RESTOCK_COOLDOWN > 0:
+                    cooldowns = state.setdefault("cooldown", {})
+                    now_ts = time.time()
+                    if now_ts - float(cooldowns.get(pid, 0)) >= RESTOCK_COOLDOWN:
+                        pending.append(message(s, plan))
+                        cooldowns[pid] = now_ts
+                        if len(cooldowns) > 200:
+                            cutoff = now_ts - RESTOCK_COOLDOWN
+                            state["cooldown"] = {k: v for k, v in cooldowns.items() if float(v) >= cutoff}
+                else:
+                    pending.append(message(s, plan))
             stock[pid] = available
             changed = True
         if len(pending) > MAX_PENDING:

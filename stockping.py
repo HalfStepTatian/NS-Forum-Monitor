@@ -126,6 +126,7 @@ def normalize(s, products):
                      tags=tags, mapping='StockPing 实时库存', source='StockPing',
                      body=f'{mname} {region} {line} PID {pid} {price} {specs} {traffic}',
                      link=link)
+            labels.enrich_generic(p)
             rows.append(p)
         labels.classify(s, rows)
         return rows

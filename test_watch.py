@@ -221,6 +221,33 @@ class Tests(unittest.TestCase):
         with self.assertRaises(w.c.Problem):
             w.sites([dict(self.ns, bot_id='bad id!')])
 
+    def test_card_style_inline_buttons_and_stockping_type(self):
+        vps_site = w.sites([dict(id='vps', name='V.PS 补货', type='stockping', merchant='vps', mode='all', interval=120)])[0]
+        self.assertEqual(vps_site['merchant'], 'vps')
+        self.assertIn('merchant=vps', vps_site['url'])
+        with self.assertRaises(w.c.Problem):
+            w.sites([vps_site, dict(vps_site, id='vps2')])
+        p = dict(
+            id='250', title='Frankfurt EPYC Flux', merchant_name='V.PS', price='€15.95/月',
+            available=True, specs='2C/4G/40G', traffic='500G@1Gbps', region='FRA',
+            tags=['V.PS', 'fra-premium'], checked='01-01 11:00:42', date='2027-01-01 11:00',
+            mapping='StockPing 实时库存', link='https://vps.hosting/?cmd=cart&action=add&id=323',
+        )
+        msg = w.message(vps_site, p)
+        self.assertIn('VPS主机补货通知', msg)
+        self.assertIn('#库存监控 #补货通知', msg)
+        self.assertIn('🇩🇪', msg)
+        self.assertIn('测试：https://fra-premium.lg.xtom.com/', msg)
+        self.assertIn('✅ 直接买：https://vps.hosting/?cmd=cart&action=add&id=323', msg)
+        with patch.object(w.c, 'tg') as send:
+            w.c.send(dict(token='dummy', chat_id=1), msg)
+            kb = send.call_args.kwargs['reply_markup']['inline_keyboard'][0]
+            self.assertEqual(kb[0]['url'], p['link'])
+            self.assertEqual(kb[1]['url'], 'https://fra-premium.lg.xtom.com/')
+        with patch.object(w, 'NOTIFY_STYLE', 'detail'):
+            old_msg = w.message(vps_site, p)
+            self.assertIn('🧭 探路者', old_msg)
+
     def test_ppf(self):
         s=next(i for i in w.sites() if i['type']=='ppf')
         self.assertEqual(s['interval'],15)

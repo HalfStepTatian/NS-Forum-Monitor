@@ -26,9 +26,109 @@ def stamp(value):
     return t.astimezone(w.TZ)
 
 
+POPULAR_MERCHANTS = [
+    {"id": "dmit", "name": "DMIT"},
+    {"id": "ppf", "name": "PPFlight"},
+    {"id": "vps", "name": "V.PS"},
+    {"id": "bwh", "name": "BandwagonHost (搬瓦工)"},
+    {"id": "gomami", "name": "GoMami"},
+    {"id": "spartan", "name": "SpartanHost (斯巴达)"},
+    {"id": "racknerd", "name": "RackNerd"},
+    {"id": "misaka", "name": "Misaka"},
+    {"id": "greencloud", "name": "GreenCloud"},
+    {"id": "akile", "name": "Akile"},
+    {"id": "lisahost", "name": "LisaHost"},
+    {"id": "zgovps", "name": "ZgoVPS"},
+    {"id": "buyvm", "name": "BuyVM"},
+    {"id": "vmiss", "name": "VMISS"},
+    {"id": "cloudcone", "name": "CloudCone"},
+    {"id": "hostdare", "name": "HostDare"},
+    {"id": "akko", "name": "AkkoCloud"},
+    {"id": "cloudsilk", "name": "CloudSilk"},
+]
+_MERCHANTS_CACHE = (0, [])
+
+
+def merchant_of(s):
+    return s["merchant"] if s.get("type") == "stockping" else s["type"]
+
+
+def merchants():
+    global _MERCHANTS_CACHE
+    now = time.monotonic()
+    if _MERCHANTS_CACHE[1] and now - _MERCHANTS_CACHE[0] < 600:
+        return _MERCHANTS_CACHE[1]
+    try:
+        data = json.loads(c.request(BASE + "merchants", timeout=8))
+        raw = data.get("merchants") or []
+        out = [
+            {
+                "id": str(x["id"]),
+                "name": str(x.get("name") or x["id"]),
+                "products": int(x.get("products") or 0),
+                "in_stock": int(x.get("in_stock") or 0),
+            }
+            for x in raw
+            if x.get("id") and re.fullmatch(r"[a-z0-9_-]{1,32}", str(x["id"]))
+        ]
+        if out:
+            out.sort(key=lambda x: (-x["products"], x["id"]))
+            _MERCHANTS_CACHE = (now, out)
+            return out
+    except Exception:
+        pass
+    return list(POPULAR_MERCHANTS)
+
+
 def normalize(s, products):
     if s['type'] == 'ppf':
         return w.read_site(s, json.dumps(dict(count=len(products),products=products)).encode())
+    if s['type'] == 'stockping':
+        m = merchant_of(s)
+        rows = []
+        seen = set()
+        for x in products:
+            raw_id = str(x.get('id') or '')
+            pid = raw_id.removeprefix(m + ':')
+            name = str(x.get('name') or '').strip()[:140]
+            if (not name or x.get('merchant') != m or not raw_id.startswith(m + ':')
+                    or pid in seen or type(x.get('in_stock')) != bool
+                    or x.get('status') != ('in_stock' if x['in_stock'] else 'sold_out')):
+                raise c.Problem(f'StockPing {m} 数据不完整')
+            seen.add(pid)
+            spec = x.get('spec') or {}
+            ram = spec.get('ram_mb') or 0
+            mem = (f'{ram//1024}GB' if ram % 1024 == 0 else f'{ram}MB') if ram else '?'
+            specs = x.get('spec_text') or f"{spec.get('cpu') or '?'}C/{mem}/{spec.get('disk_gb') or '?'}GB"
+            traffic = '不限流量' if spec.get('traffic_unlimited') else f"{spec.get('traffic_gb') or '?'}GB/月"
+            traffic += f" / {spec.get('port_mbps') or '?'}Mbps"
+            price = (x.get('price') or {}).get('text') or '价格待核实'
+            checked_dt = stamp(x['last_checked'])
+            qty = x.get('stock_qty')
+            qty_text = '不限库存' if x.get('unlimited') else (f'余量 {qty}' if isinstance(qty, int) and qty >= 0 else '')
+            last_change = ''
+            if x.get('last_change'):
+                try:
+                    last_change = stamp(x['last_change']).strftime('%m-%d %H:%M')
+                except (ValueError, TypeError):
+                    last_change = ''
+            line = str(x.get('line') or '').strip()[:60]
+            mname = str(x.get('merchant_name') or s.get('name') or m).strip()[:40]
+            link = str(x.get('url') or '').strip()
+            if not link.startswith(('https://', 'http://')):
+                link = ''
+            tags = [mname] + ([line] if line else [])
+            region = (name.split('.')[0] if '.' in name else name.split()[0]).upper()[:16]
+            p = dict(id=pid, title=name, price=price, available=x['in_stock'], date=w.now(),
+                     checked=checked_dt.strftime('%m-%d %H:%M:%S'), observed=checked_dt.timestamp(),
+                     region=region, network=line or 'DEFAULT', specs=specs, traffic=traffic,
+                     qty_text=qty_text, last_change=last_change, merchant_name=mname,
+                     tags=tags, mapping='StockPing 实时库存', source='StockPing',
+                     body=f'{mname} {region} {line} PID {pid} {price} {specs} {traffic}',
+                     link=link)
+            rows.append(p)
+        labels.classify(s, rows)
+        return rows
     rows = []
     seen = set()
     for x in products:
@@ -380,6 +480,23 @@ def catalog(s,allow_backoff=False):
         return ppf_source.catalog(s)
     if s['type']=='dmit':
         return dmit_source.catalog(s,allow_backoff=allow_backoff)
+    if s['type']=='stockping':
+        m=merchant_of(s)
+        data=json.loads(c.request(BASE+'products?merchant='+m))
+        items=data['products']
+        if not items or data['count']!=len(items):
+            raise c.Problem('套餐列表不完整')
+        rows=normalize(s,items)
+        now_ts=time.time()
+        stale_n=0
+        for p in rows:
+            if not -60 <= now_ts-p['observed'] <= 120:
+                p['stale']=True
+                stale_n+=1
+        if stale_n==len(rows):
+            raise c.Problem('上游检查已过期或服务器时间异常')
+        warn=f'有 {stale_n} 款检查滞后' if stale_n else ''
+        return rows,'StockPing',warn
     raise c.Problem('不支持的库存站点类型')
 
 
@@ -449,7 +566,7 @@ def connect(m,cursor):
 
 def plan_for(s,e):
     # Replayed product metadata describes the latest state, not the historical transition.
-    m=s['type']
+    m=merchant_of(s)
     key=e['id']
     if (e.get('merchant')!=m or not key.startswith(m+':') or
             e['type'] not in ('restock','soldout') or type(e['seq'])!=int):
@@ -461,7 +578,7 @@ def plan_for(s,e):
         raise c.Problem('事件产品标识不一致')
     x.update(id=key,merchant=m,in_stock=available,status='in_stock' if available else 'sold_out',
              last_checked=e['ts'])
-    x['name']=x.get('name') or (key[4:] if m=='ppf' else 'DMIT PID '+key[5:])
+    x['name']=x.get('name') or (key[len(m)+1:] if s['type']!='dmit' else 'DMIT PID '+key[5:])
     p=normalize(s,[x])[0]
     p.update(source='StockPing',event_time=when.strftime('%Y-%m-%d %H:%M:%S'),
              event_seq=e['seq'],date=when.strftime('%Y-%m-%d %H:%M:%S'))
@@ -503,7 +620,7 @@ class Feed:
         return False
 
     def listen(self):
-        m=self.site['type']
+        m=merchant_of(self.site)
         errors=0
         while not self.stop.is_set():
             started=time.monotonic()

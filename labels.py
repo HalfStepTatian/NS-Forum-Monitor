@@ -242,24 +242,24 @@ def decorate(p):
 
 
 GENERIC_REGIONS = [
-    ("HKG", "香港", ("hkg", "hong kong", "hongkong", "香港", "hk.")),
-    ("TYO", "东京", ("tyo", "tokyo", "nrt", "东京", "jp.")),
-    ("OSA", "大阪", ("osa", "osaka", "kix", "大阪")),
-    ("SIN", "新加坡", ("sin", "sgp", "singapore", "新加坡", "sg.")),
-    ("LAX", "洛杉矶", ("lax", "los angeles", "losangeles", "洛杉矶")),
-    ("SJC", "圣何塞", ("sjc", "san jose", "sanjose", "圣何塞")),
-    ("SEA", "西雅图", ("sea", "seattle", "西雅图")),
-    ("NYC", "纽约", ("nyc", "ewr", "new york", "newyork", "纽约")),
-    ("DAL", "达拉斯", ("dal", "dallas", "达拉斯")),
-    ("MIA", "迈阿密", ("mia", "miami", "迈阿密")),
-    ("FRA", "法兰克福", ("fra", "frankfurt", "法兰克福")),
-    ("AMS", "阿姆斯特丹", ("ams", "amsterdam", "阿姆斯特丹")),
-    ("LON", "伦敦", ("lon", "lhr", "london", "伦敦")),
-    ("SEL", "首尔", ("sel", "icn", "seoul", "首尔")),
-    ("TPE", "台北", ("tpe", "taipei", "taiwan", "台北", "台湾")),
-    ("SYD", "悉尼", ("syd", "sydney", "悉尼")),
-    ("YYZ", "多伦多", ("yyz", "toronto", "多伦多")),
-    ("CDG", "巴黎", ("cdg", "paris", "巴黎")),
+    ("HKG", "香港", ("hkg",), ("hong kong", "hongkong", "香港", "hk.")),
+    ("TYO", "东京", ("tyo", "nrt"), ("tokyo", "东京", "jp.")),
+    ("OSA", "大阪", ("osa", "kix"), ("osaka", "大阪")),
+    ("SIN", "新加坡", ("sin", "sgp"), ("singapore", "新加坡", "sg.")),
+    ("LAX", "洛杉矶", ("lax",), ("los angeles", "losangeles", "洛杉矶")),
+    ("SJC", "圣何塞", ("sjc",), ("san jose", "sanjose", "圣何塞")),
+    ("SEA", "西雅图", ("sea",), ("seattle", "西雅图")),
+    ("NYC", "纽约", ("nyc", "ewr"), ("new york", "newyork", "纽约")),
+    ("DAL", "达拉斯", ("dal",), ("dallas", "达拉斯")),
+    ("MIA", "迈阿密", ("mia",), ("miami", "迈阿密")),
+    ("FRA", "法兰克福", ("fra",), ("frankfurt", "法兰克福")),
+    ("AMS", "阿姆斯特丹", ("ams",), ("amsterdam", "阿姆斯特丹")),
+    ("LON", "伦敦", ("lon", "lhr"), ("london", "伦敦")),
+    ("SEL", "首尔", ("sel", "icn"), ("seoul", "首尔")),
+    ("TPE", "台北", ("tpe",), ("taipei", "taiwan", "台北", "台湾")),
+    ("SYD", "悉尼", ("syd",), ("sydney", "悉尼")),
+    ("YYZ", "多伦多", ("yyz",), ("toronto", "多伦多")),
+    ("CDG", "巴黎", ("cdg",), ("paris", "巴黎")),
 ]
 
 GENERIC_ROUTES = [
@@ -287,8 +287,10 @@ def enrich_generic(p):
             tags.append(tag)
             existing_lower.add(tag.lower())
 
-    for code, city, keys in GENERIC_REGIONS:
-        if any(k in hay for k in keys):
+    for code, city, short_codes, phrases in GENERIC_REGIONS:
+        if any(ph in hay for ph in phrases) or (
+            short_codes and re.search(r"\b(?:" + "|".join(re.escape(sc) for sc in short_codes) + r")\b", hay)
+        ):
             p["region"] = code
             add_tag(city)
             break

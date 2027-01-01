@@ -95,10 +95,10 @@ def send(auth, message):
         message += suffix
         truncated = True
     lines = message.splitlines()
-    buy_m = re.search(r"✅\s*直接买：(https://[^\s]+)", message)
-    lg_m = re.search(r"测试：(https://[^\s]+)", message)
+    buy_m = re.search(r"✅\s*直接买：(https?://[^\s]+)", message)
+    lg_m = re.search(r"测试：(https?://[^\s]+)", message)
     is_restock = bool(lines and ("补货通知" in lines[0] or "补货提醒" in lines[0]))
-    buy_url = buy_m.group(1) if buy_m else (lines[-1].strip() if is_restock and lines[-1].strip().startswith("https://") else "")
+    buy_url = buy_m.group(1) if buy_m else (lines[-1].strip() if is_restock and lines[-1].strip().startswith(("https://", "http://")) else "")
     if not truncated and buy_url and "www.ppflight.com/buy?locale=zh_CN#:~:text=" in buy_url:
         model_line = ""
         for ln in lines[1:]:

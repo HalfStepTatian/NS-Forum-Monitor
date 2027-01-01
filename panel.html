@@ -877,7 +877,11 @@ function navigate(i){
   navButtons.forEach(b=>b.classList.toggle('selected',Number(b.dataset.page)===i));
   $('heading').textContent=i===0?'监控概览':(activeBtn?activeBtn.textContent:'监控概览');
   $('hero').hidden=i!==0;$('numbers').hidden=i!==0;$('recent').hidden=i!==0;
-  if(i===2||i===3)selectShop(i===3?'ppf':'dmit');
+  if(i===3)selectShop('ppf');
+  else if(i===2){
+    const target=stockSiteId&&stockSites().find(s=>s.id===stockSiteId);
+    if(!target||target.type!=='stockping')selectShop('dmit')
+  }
   $('stockTabs').hidden=i!==0;$('split').hidden=i>3;$('split').classList.toggle('single',i!==0);
   $('stock').hidden=i===1;$('forum').hidden=i>1;
   $('restockHistory').hidden=i!==8;
@@ -1088,12 +1092,23 @@ on('tabPairLink',()=>switchPairTab(false));on('tabPairDirect',()=>switchPairTab(
 
 function renderBots(){
   const list=state.bots||[],sites=state.sites||[];
-  $('heroBots').replaceChildren(...(list.length
+  const heroPills=list.length
     ?list.map(b=>{
       const sub=b.scope==='selected'?' · 仅'+(b.sites||[]).length+'项':b.is_default?' · 默认':'';
       return node('span','🤖 '+b.label+sub,'pill '+(b.is_default?'good':''))
     })
-    :[node('span','尚未绑定 Telegram 机器人','pill amber')]));
+    :[node('span','尚未绑定 Telegram 机器人','pill amber')];
+  if(state.settings?.quiet_hours){
+    heroPills.push(node('span',state.quiet_active?'🌙 静音中 ('+state.settings.quiet_hours+')':'🌙 静音时段 '+state.settings.quiet_hours,'pill '+(state.quiet_active?'amber':'muted')))
+  }
+  if(Number(state.settings?.restock_cooldown)>0){
+    heroPills.push(node('span','🛡 防抖 '+state.settings.restock_cooldown+'s','pill muted'))
+  }
+  const histPill=node('button','📜 补货历史 '+(state.restock_history||[]).length+' 条','pill');
+  histPill.type='button';histPill.style.cursor='pointer';histPill.style.boxShadow='none';histPill.style.padding='4px 10px';
+  histPill.onclick=()=>navigate(8);
+  heroPills.push(histPill);
+  $('heroBots').replaceChildren(...heroPills);
   const box=$('botCards');
   if(!list.length){box.replaceChildren(node('p','还没有添加任何 Telegram 机器人，点击右上角「＋ 添加补货专用机器人」或「＋ 添加机器人」即可开始。','hint'));return}
   box.replaceChildren(...list.map(b=>{

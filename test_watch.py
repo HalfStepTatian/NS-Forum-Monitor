@@ -337,6 +337,33 @@ class Tests(unittest.TestCase):
         with patch.object(w, "QUIET_HOURS", ""):
             self.assertFalse(w.in_quiet_hours(dt.datetime(2027, 1, 1, 3, 0, tzinfo=w.TZ)))
 
+    def test_flag_word_boundaries_lg_and_http_button(self):
+        # Must NOT false-match short IATA codes inside normal English words
+        self.assertEqual(w.flag_for(dict(title="Single Core Long Select Season Plan", body="", region="PLAN")), "🌐")
+        self.assertEqual(w.flag_for(dict(title="Paris France KVM", body="", region="")), "🇫🇷")
+        self.assertEqual(w.flag_for(dict(title="Osaka Edge KVM", body="", region="OSA")), "🇯🇵")
+        self.assertEqual(w.flag_for(dict(title="Frankfurt EPYC", body="", region="FRA")), "🇩🇪")
+        vps_site = dict(type="stockping", merchant="vps")
+        self.assertEqual(w.lg_for(vps_site, dict(title="Osaka Edge KVM")), "https://osa.lg.xtom.com/")
+        self.assertEqual(w.lg_for(vps_site, dict(title="London Mini")), "https://lon.lg.xtom.com/")
+        self.assertEqual(w.lg_for(vps_site, dict(title="Single Core Long")), "")
+        # core.send must attach Looking Glass button for http:// URLs as well
+        msg = (
+            "VPS主机补货通知 · V.PS 补货\n"
+            "#库存监控 #补货通知 #VPS\n\n"
+            "V.PS - 🇩🇪 Frankfurt EPYC Flux\n"
+            "€15.95/月\n"
+            "2C/4G\n"
+            "测试：http://fra-premium.lg.xtom.com/\n\n"
+            "✅ 直接买：https://vps.hosting/?cmd=cart&id=323\n\n"
+            "2027-01-01 11:00:42 #有货"
+        )
+        with patch.object(w.c, "tg") as send:
+            w.c.send(dict(token="dummy", chat_id=1), msg)
+            kb = send.call_args.kwargs["reply_markup"]["inline_keyboard"][0]
+            self.assertEqual(kb[0]["url"], "https://vps.hosting/?cmd=cart&id=323")
+            self.assertEqual(kb[1]["url"], "http://fra-premium.lg.xtom.com/")
+
 
 if __name__=="__main__":
     unittest.main()

@@ -327,21 +327,23 @@ def match(s, p):
 def flag_for(p):
     hay = " ".join(str(p.get(k) or "") for k in ("region", "title", "body")).lower()
     rules = [
-        (("hkg", "hong kong", "hongkong", "香港", "hk."), "🇭🇰"),
-        (("tyo", "tokyo", "japan", "osaka", "nrt", "东京", "大阪", "日本", "jp."), "🇯🇵"),
-        (("sin", "sg.", "sgp", "singapore", "新加坡"), "🇸🇬"),
-        (("lax", "sjc", "sea", "nyc", "ewr", "ord", "mia", "dal", "us.", "usa", "los angeles", "san jose", "seattle", "new york", "洛杉矶", "圣何塞", "美国"), "🇺🇸"),
-        (("fra", "deu", "de.", "frankfurt", "germany", "法兰克福", "德国"), "🇩🇪"),
-        (("ams", "nld", "nl.", "amsterdam", "netherlands", "阿姆斯特丹", "荷兰"), "🇳🇱"),
-        (("lon", "lhr", "gbr", "uk.", "london", "伦敦", "英国"), "🇬🇧"),
-        (("sel", "icn", "kor", "kr.", "seoul", "korea", "首尔", "韩国"), "🇰🇷"),
-        (("tpe", "twn", "tw.", "taiwan", "taipei", "台湾", "台北"), "🇹🇼"),
-        (("syd", "aus", "au.", "sydney", "悉尼", "澳大利亚"), "🇦🇺"),
-        (("yyz", "yvr", "can", "ca.", "toronto", "vancouver", "加拿大"), "🇨🇦"),
-        (("cdg", "par", "fra-", "paris", "france", "巴黎", "法国"), "🇫🇷"),
+        (("hkg", "hk"), ("hong kong", "hongkong", "香港", "hk."), "🇭🇰"),
+        (("tyo", "nrt", "osa", "kix", "jp"), ("tokyo", "japan", "osaka", "东京", "大阪", "日本", "jp."), "🇯🇵"),
+        (("sin", "sgp", "sg"), ("singapore", "新加坡", "sg."), "🇸🇬"),
+        (("lax", "sjc", "sea", "nyc", "ewr", "ord", "mia", "dal", "usa", "us"), ("los angeles", "san jose", "seattle", "new york", "dallas", "miami", "洛杉矶", "圣何塞", "西雅图", "纽约", "美国", "us."), "🇺🇸"),
+        (("fra", "deu", "de"), ("frankfurt", "germany", "法兰克福", "德国", "de."), "🇩🇪"),
+        (("ams", "nld", "nl"), ("amsterdam", "netherlands", "阿姆斯特丹", "荷兰", "nl."), "🇳🇱"),
+        (("lon", "lhr", "gbr", "uk"), ("london", "伦敦", "英国", "uk."), "🇬🇧"),
+        (("sel", "icn", "kor", "kr"), ("seoul", "korea", "首尔", "韩国", "kr."), "🇰🇷"),
+        (("tpe", "twn", "tw"), ("taiwan", "taipei", "台湾", "台北", "tw."), "🇹🇼"),
+        (("syd", "aus", "au"), ("sydney", "悉尼", "澳大利亚", "au."), "🇦🇺"),
+        (("yyz", "yvr", "can", "ca"), ("toronto", "vancouver", "多伦多", "温哥华", "加拿大", "ca."), "🇨🇦"),
+        (("cdg", "par", "fr"), ("paris", "france", "巴黎", "法国", "fr."), "🇫🇷"),
     ]
-    for keys, flag in rules:
-        if any(k in hay for k in keys):
+    for codes, phrases, flag in rules:
+        if any(ph in hay for ph in phrases):
+            return flag
+        if codes and re.search(r"\b(?:" + "|".join(re.escape(cd) for cd in codes) + r")\b", hay):
             return flag
     return "🌐"
 
@@ -351,21 +353,20 @@ def lg_for(s, p):
         return "https://lg.dmit.sh/"
     if s["type"] == "stockping" and s.get("merchant") == "vps":
         t = (p.get("title") or "").lower()
-        for key, url in [
-            ("frankfurt", "https://fra-premium.lg.xtom.com/"),
-            ("fra", "https://fra-premium.lg.xtom.com/"),
-            ("amsterdam", "https://ams.lg.xtom.com/"),
-            ("ams", "https://ams.lg.xtom.com/"),
-            ("tokyo", "https://tyo.lg.xtom.com/"),
-            ("tyo", "https://tyo.lg.xtom.com/"),
-            ("hong kong", "https://hkg.lg.xtom.com/"),
-            ("hkg", "https://hkg.lg.xtom.com/"),
-            ("san jose", "https://sjc.lg.xtom.com/"),
-            ("sjc", "https://sjc.lg.xtom.com/"),
-            ("sydney", "https://syd.lg.xtom.com/"),
-            ("syd", "https://syd.lg.xtom.com/"),
+        for codes, phrases, url in [
+            (("fra",), ("frankfurt",), "https://fra-premium.lg.xtom.com/"),
+            (("ams",), ("amsterdam",), "https://ams.lg.xtom.com/"),
+            (("tyo",), ("tokyo",), "https://tyo.lg.xtom.com/"),
+            (("osa",), ("osaka",), "https://osa.lg.xtom.com/"),
+            (("hkg",), ("hong kong", "hongkong"), "https://hkg.lg.xtom.com/"),
+            (("sjc",), ("san jose",), "https://sjc.lg.xtom.com/"),
+            (("sea",), ("seattle",), "https://sea.lg.xtom.com/"),
+            (("nyc",), ("new york",), "https://nyc.lg.xtom.com/"),
+            (("lon",), ("london",), "https://lon.lg.xtom.com/"),
+            (("dus",), ("dusseldorf", "düsseldorf"), "https://dus.lg.xtom.com/"),
+            (("syd",), ("sydney",), "https://syd.lg.xtom.com/"),
         ]:
-            if key in t:
+            if any(ph in t for ph in phrases) or re.search(r"\b(?:" + "|".join(codes) + r")\b", t):
                 return url
     return ""
 

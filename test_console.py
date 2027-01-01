@@ -297,11 +297,35 @@ class ConsoleTests(unittest.TestCase):
                 body = resp.read().decode("utf-8")
                 conn.close()
                 self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.getheader("X-Frame-Options"), "DENY")
                 data = json.loads(body)
                 self.assertTrue(data["ok"])
+                self.assertIn("quiet_active", data)
                 self.assertEqual(data["bots_count"], 1)
                 self.assertNotIn(tok, body)
                 self.assertNotIn("chat_id", body)
+
+                # HEAD /healthz and HEAD / return 200 with empty body and security headers
+                for path in ("/healthz", "/"):
+                    conn = HTTPConnection(*server.server_address, timeout=5)
+                    conn.request("HEAD", path)
+                    hresp = conn.getresponse()
+                    hbody = hresp.read()
+                    conn.close()
+                    self.assertEqual(hresp.status, 200, path)
+                    self.assertEqual(hbody, b"")
+                    self.assertEqual(hresp.getheader("X-Content-Type-Options"), "nosniff")
+                    self.assertEqual(hresp.getheader("X-Frame-Options"), "DENY")
+
+                # snapshot() shows merchant_name for generic stockping sites
+                sp_site = dict(id="vps", name="V.PS 补货", type="stockping", merchant="vps", mode="all", include=[], exclude=[])
+                sp_row = dict(available=True, title="Frankfurt EPYC", merchant_name="V.PS", price="€15.95/月",
+                              tags=["法兰克福"], specs="2C", traffic="500GB", link="https://vps.hosting", body="")
+                sp_state = {"stock": {}, "pending": []}
+                self.assertEqual(app.snapshot(sp_site, [sp_row], sp_state, True), 1)
+                self.assertIn("V.PS 当前库存", sp_state["pending"][0])
+                self.assertNotIn("STOCKPING", sp_state["pending"][0])
 
                 # Quiet hours defer non-restock, allow restock by default, defer both when quiet_mute_restock=True
                 ns_state = {"pending": ["ns-msg"]}

@@ -323,3 +323,14 @@ class EnhancedDMITTests(unittest.TestCase):
         for tag in ('洛杉矶', 'CN2 GIA', 'EPYC', 'NVMe'):
             self.assertIn(tag, rows[0]['tags'])
         self.assertNotIn('CN2', rows[0]['tags'])
+
+        # Word-boundary check: no false positives on ordinary English words
+        p_neg = dict(title='Single Core Long Select France Plan', region='PLAN', network='DEFAULT', specs='', body='', tags=[])
+        sp.labels.enrich_generic(p_neg)
+        self.assertEqual(p_neg['region'], 'PLAN')
+        self.assertEqual(p_neg['tags'], [])
+
+        p_paris = dict(title='Paris France KVM', region='PARIS', network='DEFAULT', specs='', body='', tags=[])
+        sp.labels.enrich_generic(p_paris)
+        self.assertEqual(p_paris['region'], 'CDG')
+        self.assertIn('巴黎', p_paris['tags'])

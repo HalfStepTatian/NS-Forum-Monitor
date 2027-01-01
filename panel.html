@@ -465,9 +465,12 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
     <section id="telegram" class="glass page-anim" hidden>
       <div class="sec-head">
         <h2>Telegram 多机器人中心</h2>
-        <button class="sm" id="addBot">＋ 添加机器人</button>
+        <div class="row-start">
+          <button class="light sm" id="addRestockBot">＋ 添加补货专用机器人</button>
+          <button class="sm" id="addBot">＋ 添加机器人</button>
+        </div>
       </div>
-      <p class="muted">支持添加任意数量的 Telegram 机器人，各机器人发送队列<strong>独立限流</strong>互不阻塞。在「站点与规则」中为每个站点指定目标机器人，未指定的站点自动走默认机器人。</p>
+      <p class="muted">每个机器人均可直接设置<strong>「只接收哪些内容」</strong>（例如 2 号补货机器人只勾 DMIT / PPF，1 号机器人只勾 NodeSeek），多机器人发送队列独立限流。由于 Telegram 限制外部程序代账号建 Bot，请先在 <strong>@BotFather</strong> 发送 <code>/newbot</code> 拿到 Token 后点上方按钮粘贴绑定。</p>
       <div id="botCards" class="grid-cards"></div>
     </section>
 
@@ -562,8 +565,26 @@ form footer{margin-top:16px}#result{max-height:38vh;overflow:auto}
 
   <div id="binding" hidden>
     <div class="twocol">
-      <label>机器人别名<input id="botLabel" maxlength="40" placeholder="例如 1号·NS论坛 / 2号·补货"></label>
+      <label>机器人别名<input id="botLabel" maxlength="40" placeholder="例如 补货通知机器人 / 1号·NS论坛"></label>
       <label class="row-start" style="margin-top:34px;cursor:pointer"><input type="checkbox" id="botSetDefault"> 设为默认机器人</label>
+    </div>
+    <div style="margin:6px 0 10px">
+      <div class="row" style="margin-bottom:6px">
+        <b style="font-size:13px">接收内容范围</b>
+        <div class="tabs">
+          <button type="button" id="botScopeAll" aria-pressed="true">全部未分配站点</button>
+          <button type="button" id="botScopeSel" aria-pressed="false">仅接收选中内容</button>
+        </div>
+      </div>
+      <div id="botSitePickerWrap" hidden>
+        <div class="row-start" style="margin-bottom:6px">
+          <button type="button" class="light sm" id="bsRestock">只选补货 (DMIT+PPF)</button>
+          <button type="button" class="light sm" id="bsNs">只选 NS</button>
+          <button type="button" class="light sm" id="bsAll">全选</button>
+          <button type="button" class="light sm" id="bsClear">清空</button>
+        </div>
+        <div id="botSitePicker" class="board-picker"></div>
+      </div>
     </div>
     <div class="tabs" style="margin:6px 0 10px">
       <button type="button" id="tabPairLink" aria-pressed="true">私聊链接配对（推荐）</button>
@@ -639,6 +660,7 @@ const SRC_LABEL={default:['默认','muted'],env:['环境变量',''],web:['Web �
 
 let state={},editing='',editingBotId='',timer,refreshTimer=null,currentRefreshSec=10;
 let view=0,merchant='dmit',stockLayout='cards',selectedBoard='',pickedBoards=new Set(),pausedLogs=null;
+let modalBotScope='all',modalBotSites=new Set(),botCardDrafts={};
 const filtersByShop={},stockFilters=['query','region','network','availability'];
 const originalOptions={region:[...$('region').options].map(o=>[o.value,o.text]),network:[...$('network').options].map(o=>[o.value,o.text])};
 const words=['include','exclude','authors'];
@@ -660,6 +682,27 @@ function botLabelById(id){
   const list=state.bots||[];
   const hit=id?list.find(b=>b.id===id):list.find(b=>b.is_default)||list[0];
   return hit?hit.label:(list.length?'默认机器人':'未绑定')
+}
+function siteReceivers(s){
+  const list=state.bots||[];
+  if(!list.length)return[];
+  const sid=s.id||'',pref=s.bot_id||'';
+  const explicit=[],seen=new Set();
+  for(const b of list){
+    if(b.scope==='selected'&&sid&&(b.sites||[]).includes(sid)){explicit.push(b);seen.add(b.id)}
+  }
+  if(pref&&!seen.has(pref)){
+    const pb=list.find(b=>b.id===pref);
+    if(pb&&!(pb.scope==='selected'&&!(pb.sites||[]).includes(sid))){explicit.push(pb);seen.add(pb.id)}
+  }
+  if(explicit.length)return explicit;
+  const catchAll=list.filter(b=>(b.scope||'all')!=='selected');
+  if(!catchAll.length)return[];
+  return[catchAll.find(b=>b.is_default)||catchAll[0]]
+}
+function siteReceiversText(s){
+  const r=siteReceivers(s);
+  return r.length?r.map(b=>b.label).join('、'):((state.bots||[]).length?'暂无订阅机器人':'未绑定')
 }
 function notify(t){
   if(modal.open){$('result').textContent=t;$('result').scrollIntoView({block:'nearest'});return}
@@ -805,7 +848,7 @@ function renderPosts(){
   if(ns.some(s=>s.id===old))source.value=old;source.hidden=ns.length<2;
   const posts=state.latest?.[source.value]||[],filter=$('filter').value;
   const current=ns.find(s=>s.id===source.value);
-  $('summary').textContent=current?current.name+' · '+modes[modeOf(current)]+' · 推送至 '+botLabelById(current.bot_id)+' · 每 '+current.interval+' 秒':'请在站点与规则中添加 NodeSeek';
+  $('summary').textContent=current?current.name+' · '+modes[modeOf(current)]+' · 推送至 '+siteReceiversText(current)+' · 每 '+current.interval+' 秒':'请在站点与规则中添加 NodeSeek';
   metric('matches','barNs',posts.filter(p=>!p.reason).length,posts.length);
 
   // 13-board glacier pill bar
@@ -870,7 +913,7 @@ function renderStock(){
     const opts=isPPF?[['',k==='region'?'全部地区':'全部线路'],...[...new Map(rows.map(p=>[p[k],k==='region'?p.tags[0]+' '+p.region:p.network==='SCRAP'?'边角料':p.network])).entries()].sort()]:originalOptions[k];
     optionsFor(k,opts)
   }
-  $('stockInfo').textContent=!s?'未配置 '+brand:('推送至 '+botLabelById(s.bot_id)+' · 每 '+s.interval+' 秒 · 关注 '+tracked+'/'+rows.length+' · 有货 '+live);
+  $('stockInfo').textContent=!s?'未配置 '+brand:('推送至 '+siteReceiversText(s)+' · 每 '+s.interval+' 秒 · 关注 '+tracked+'/'+rows.length+' · 有货 '+live);
   const q=$('query').value.trim().toLowerCase(),region=$('region').value,network=$('network').value,filter=$('availability').value;
   const list=rows.filter(p=>(!network||p.network===network)&&(!region||p.region===region||p.title.toUpperCase().startsWith(region+'.'))&&
     (!filter||(filter==='tracked'?!p.reason:filter==='ignored'?!!p.reason:!p.stale&&p.available===(filter==='yes')))&&
@@ -908,14 +951,47 @@ on('clearStock',()=>{for(const id of stockFilters)$(id).value='';renderStock()})
 on('snapshot',async()=>{const s=shop();if(!s)return;const out=await api('snapshot',{id:s.id});notify(s.name+' · '+out.message);await refresh()});
 
 /* Bots center */
-function openAddBot(existing=null){
+function restockSiteIds(){
+  return (state.sites||[]).filter(s=>['dmit','ppf'].includes(s.type)||s.id==='dmit-news').map(s=>s.id)
+}
+function renderModalBotScope(){
+  const isSel=modalBotScope==='selected';
+  $('botScopeAll').setAttribute('aria-pressed',String(!isSel));
+  $('botScopeSel').setAttribute('aria-pressed',String(isSel));
+  $('botSitePickerWrap').hidden=!isSel;
+  $('botSitePicker').replaceChildren(...(state.sites||[]).map(s=>{
+    const btn=node('button',s.name,'board-pick'+(modalBotSites.has(s.id)?' on':''));
+    btn.type='button';
+    btn.onclick=()=>{if(modalBotSites.has(s.id))modalBotSites.delete(s.id);else modalBotSites.add(s.id);renderModalBotScope()};
+    return btn
+  }))
+}
+on('botScopeAll',()=>{modalBotScope='all';renderModalBotScope()});
+on('botScopeSel',()=>{modalBotScope='selected';renderModalBotScope()});
+on('bsRestock',()=>{modalBotSites=new Set(restockSiteIds());renderModalBotScope()});
+on('bsNs',()=>{modalBotSites=new Set((state.sites||[]).filter(s=>s.type==='nodeseek').map(s=>s.id));renderModalBotScope()});
+on('bsAll',()=>{modalBotSites=new Set((state.sites||[]).map(s=>s.id));renderModalBotScope()});
+on('bsClear',()=>{modalBotSites.clear();renderModalBotScope()});
+
+function openAddBot(existing=null,presetRestock=false){
   editingBotId=existing?existing.id:'';
   switchPairTab(false);
-  openForm('binding',existing?'重绑机器人「'+existing.label+'」':'添加 Telegram 机器人');
-  $('botLabel').value=existing?existing.label:((state.bots||[]).length+1)+'号机器人';
-  $('botSetDefault').checked=existing?existing.is_default:!(state.bots||[]).length
+  openForm('binding',existing?'重绑机器人「'+existing.label+'」':presetRestock?'添加补货专用机器人':'添加 Telegram 机器人');
+  if(presetRestock){
+    $('botLabel').value='补货通知机器人';
+    $('botSetDefault').checked=!(state.bots||[]).length;
+    modalBotScope='selected';
+    modalBotSites=new Set(restockSiteIds());
+  }else{
+    $('botLabel').value=existing?existing.label:((state.bots||[]).length+1)+'号机器人';
+    $('botSetDefault').checked=existing?existing.is_default:!(state.bots||[]).length;
+    modalBotScope=existing?(existing.scope||'all'):'all';
+    modalBotSites=new Set(existing?(existing.sites||[]):[]);
+  }
+  renderModalBotScope()
 }
-on('addBot',()=>openAddBot());
+on('addBot',()=>openAddBot(null,false));
+on('addRestockBot',()=>openAddBot(null,true));
 function switchPairTab(direct){
   $('tabPairLink').setAttribute('aria-pressed',String(!direct));
   $('tabPairDirect').setAttribute('aria-pressed',String(direct));
@@ -926,27 +1002,63 @@ on('tabPairLink',()=>switchPairTab(false));on('tabPairDirect',()=>switchPairTab(
 function renderBots(){
   const list=state.bots||[],sites=state.sites||[];
   $('heroBots').replaceChildren(...(list.length
-    ?list.map(b=>node('span','🤖 '+b.label+(b.is_default?' · 默认':''),'pill '+(b.is_default?'good':'')))
+    ?list.map(b=>{
+      const sub=b.scope==='selected'?' · 仅'+(b.sites||[]).length+'项':b.is_default?' · 默认':'';
+      return node('span','🤖 '+b.label+sub,'pill '+(b.is_default?'good':''))
+    })
     :[node('span','尚未绑定 Telegram 机器人','pill amber')]));
   const box=$('botCards');
-  if(!list.length){box.replaceChildren(node('p','还没有添加任何 Telegram 机器人，点击右上角「＋ 添加机器人」即可开始。','hint'));return}
+  if(!list.length){box.replaceChildren(node('p','还没有添加任何 Telegram 机器人，点击右上角「＋ 添加补货专用机器人」或「＋ 添加机器人」即可开始。','hint'));return}
   box.replaceChildren(...list.map(b=>{
+    if(!botCardDrafts[b.id])botCardDrafts[b.id]={scope:b.scope||'all',sites:new Set(b.sites||[]),dirty:false};
+    const draft=botCardDrafts[b.id];
+    if(!draft.dirty){draft.scope=b.scope||'all';draft.sites=new Set(b.sites||[])}
     const card=node('div','','card-item');
     const head=node('div','','row');
     const left=node('div','','row-start');
-    const av=node('div','','bot-avatar');
-    av.append(node('span','✈'));left.append(av);
-    const titleBox=node('div');
-    const rowTitle=node('div','','row-start');rowTitle.append(node('strong',b.label));
+    const av=node('div','','bot-avatar');av.append(node('span','✈'));left.append(av);
+    const titleBox=node('div'),rowTitle=node('div','','row-start');rowTitle.append(node('strong',b.label));
     if(b.is_default)rowTitle.append(node('span','默认','pill good'));
+    if(b.scope==='selected')rowTitle.append(node('span','精准订阅','pill'));
     titleBox.append(rowTitle,node('small',b.name));left.append(titleBox);
     head.append(left,node('span',b.from_env?'环境变量':'Web 绑定','pill muted'));
+
     const meta=node('div','','bot-meta');
     const m1=node('div');m1.append(node('small','Chat ID'),node('b',b.chat_id));
-    const linked=sites.filter(s=>s.bot_id===b.id||(b.is_default&&!s.bot_id));
-    const m2=node('div');m2.append(node('small','承接站点 ('+linked.length+')'),node('b',linked.length?linked.map(s=>s.name).join('、'):'暂无'));
+    const linked=sites.filter(s=>siteReceivers(s).some(r=>r.id===b.id));
+    const m2=node('div');m2.append(node('small','实际接收 ('+linked.length+')'),node('b',linked.length?linked.map(s=>s.name).join('、'):'暂无'));
     meta.append(m1,m2);
+
+    // Inline content subscription panel
+    const subWrap=node('div');
+    const subHead=node('div','','row');subHead.append(node('small','接收内容设置'));
+    const modeTabs=node('div','','tabs');
+    const bAll=node('button','默认全收');bAll.type='button';bAll.setAttribute('aria-pressed',String(draft.scope!=='selected'));
+    const bSel=node('button','只收选中');bSel.type='button';bSel.setAttribute('aria-pressed',String(draft.scope==='selected'));
+    bAll.onclick=()=>{draft.scope='all';draft.dirty=true;renderBots()};
+    bSel.onclick=()=>{draft.scope='selected';draft.dirty=true;renderBots()};
+    modeTabs.append(bAll,bSel);subHead.append(modeTabs);subWrap.append(subHead);
+    if(draft.scope==='selected'){
+      const picker=node('div','','board-picker');
+      for(const s of sites){
+        const chip=node('button',s.name,'board-pick'+(draft.sites.has(s.id)?' on':''));
+        chip.type='button';
+        chip.onclick=()=>{if(draft.sites.has(s.id))draft.sites.delete(s.id);else draft.sites.add(s.id);draft.dirty=true;renderBots()};
+        picker.append(chip)
+      }
+      subWrap.append(picker)
+    }
+
     const actions=node('div','','row-start');
+    if(draft.dirty){
+      const svBtn=node('button','保存订阅','sm');svBtn.onclick=async()=>{
+        try{
+          const out=await api('bot_update',{id:b.id,scope:draft.scope,sites:[...draft.sites]});
+          draft.dirty=false;notify(out.message);await refresh()
+        }catch(e){notify(e.message)}
+      };
+      actions.append(svBtn)
+    }
     const tBtn=node('button','测试','light sm');tBtn.onclick=async()=>{try{notify((await api('test',{id:b.id})).message)}catch(e){notify(e.message)}};
     const rnBtn=node('button','改名','light sm');rnBtn.onclick=async()=>{
       const next=prompt('请输入新的机器人别名：',b.label);if(!next||next.trim()===b.label)return;
@@ -959,10 +1071,10 @@ function renderBots(){
     }
     const rmBtn=node('button','移除','red sm');rmBtn.onclick=async()=>{
       if(!confirm('确定移除机器人「'+b.label+'」？关联站点将回退至默认机器人。'))return;
-      try{notify((await api('bot_remove',{id:b.id})).message);await refresh()}catch(e){notify(e.message)}
+      try{delete botCardDrafts[b.id];notify((await api('bot_remove',{id:b.id})).message);await refresh()}catch(e){notify(e.message)}
     };
     actions.append(rmBtn);
-    card.append(head,meta,actions);return card
+    card.append(head,meta,subWrap,actions);return card
   }))
 }
 
@@ -1056,7 +1168,8 @@ async function refresh(){
     left.append(node('strong',s.name),node('div',modes[modeOf(s)]+' · 每 '+s.interval+' 秒','muted'));
     head.append(left,node('span',!enabled?'已暂停':!(state.bots||[]).length?'待绑机器人':active?'运行中':'准备中','status-badge '+(active?'on':'off')));
     const pills=node('div','','row-start');
-    pills.append(node('span','🤖 '+botLabelById(s.bot_id),'pill '+(s.bot_id?'':'muted')));
+    const rcv=siteReceivers(s);
+    pills.append(node('span',(rcv.length?'🤖 '+rcv.map(b=>b.label).join('、'):(state.bots||[]).length?'🔕 暂无机器人订阅':'未绑定'),(rcv.length?'pill':'pill amber')));
     if(s.type==='nodeseek'&&modeOf(s)==='custom'&&s.categories?.length){
       for(const c of s.categories.slice(0,5))pills.append(node('span',boardName(c),'pill'));
       if(s.categories.length>5)pills.append(node('span','+'+(s.categories.length-5),'pill muted'))
@@ -1084,12 +1197,12 @@ on('change',()=>openForm('pass','修改管理密码'));
 on('pass',async()=>{await api('password',{old:$('old').value,password:$('fresh').value});modal.close();notify('密码已更新')});
 on('pairLinkForm',async()=>{
   notify('正在验证机器人…');
-  const out=await api('pair',{token:$('token').value,label:$('botLabel').value,bot_id:editingBotId,set_default:$('botSetDefault').checked});
+  const out=await api('pair',{token:$('token').value,label:$('botLabel').value,bot_id:editingBotId,set_default:$('botSetDefault').checked,scope:modalBotScope,sites:modalBotScope==='selected'?[...modalBotSites]:[]});
   $('token').value='';$('deep').href=out.link;$('step').hidden=false;notify('请在 Telegram 点击「开始」后点确认。')
 });
 on('confirm',async()=>{const out=await api('confirm');modal.close();notify(out.message);await refresh()});
 on('pairDirectForm',async()=>{
-  const out=await api('pair_direct',{token:$('directToken').value,chat_id:$('directChatId').value,label:$('botLabel').value,bot_id:editingBotId,set_default:$('botSetDefault').checked});
+  const out=await api('pair_direct',{token:$('directToken').value,chat_id:$('directChatId').value,label:$('botLabel').value,bot_id:editingBotId,set_default:$('botSetDefault').checked,scope:modalBotScope,sites:modalBotScope==='selected'?[...modalBotSites]:[]});
   modal.close();notify(out.message);await refresh()
 });
 on('exportSites',()=>{

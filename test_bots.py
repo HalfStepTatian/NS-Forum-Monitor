@@ -64,6 +64,26 @@ class BotsTests(unittest.TestCase):
             self.assertEqual(pub[1]["chat_id"], "-100456")
             self.assertTrue(pub[0]["is_default"])
 
+    def test_resolve_targets_content_filtering(self):
+        tok1 = "111111:aaaaaaaaaaaaaaaaaaaaaaaa"
+        tok2 = "222222:bbbbbbbbbbbbbbbbbbbbbbbb"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            b1 = bots.upsert(root, bot_id="b1", label="1号·默认", name="@b1", token=tok1, chat_id=1)
+            b2 = bots.upsert(root, bot_id="b2", label="2号·补货", name="@b2", token=tok2, chat_id=2,
+                             scope="selected", sites=["dmit", "ppf"])
+            # DMIT/PPF go ONLY to b2; NS falls back to default b1
+            self.assertEqual([x["id"] for x in bots.resolve_targets(root, {"id": "dmit"})], [b2["id"]])
+            self.assertEqual([x["id"] for x in bots.resolve_targets(root, {"id": "ppf"})], [b2["id"]])
+            self.assertEqual([x["id"] for x in bots.resolve_targets(root, {"id": "ns"})], [b1["id"]])
+
+            # Both selected on same site -> fan out to both
+            bots.update_meta(root, b1["id"], scope="selected", sites=["ns", "dmit"])
+            self.assertEqual([x["id"] for x in bots.resolve_targets(root, {"id": "dmit"})], [b1["id"], b2["id"]])
+            self.assertEqual([x["id"] for x in bots.resolve_targets(root, {"id": "ns"})], [b1["id"]])
+            # Unsubscribed site when all bots are scope=selected -> empty list (no spam)
+            self.assertEqual(bots.resolve_targets(root, {"id": "dmit-news"}), [])
+
 
 if __name__ == "__main__":
     unittest.main()

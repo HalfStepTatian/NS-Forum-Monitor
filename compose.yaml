@@ -15,6 +15,8 @@ services:
     #   PF_ADMIN_PASSWORD: "change-me-12+chars"
     #   PF_TG_TOKEN: "123456:your-bot-token"
     #   PF_TG_CHAT_ID: "123456789"
+    #   # 多机器人配置示例（支持站点按 bot_id 分别路由）：
+    #   # PF_BOTS_JSON: '[{"id":"bot_ns","label":"1号·NS论坛","token":"...","chat_id":123},{"id":"bot_stock","label":"2号·补货","token":"...","chat_id":456}]'
     #   PF_TZ_OFFSET: "8"
     #   PF_DMIT_INTERVAL: "120"
     #   PF_NS_INTERVAL: "60"

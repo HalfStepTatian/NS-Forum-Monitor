@@ -199,6 +199,28 @@ class Tests(unittest.TestCase):
             self.assertLessEqual(len(sent_text.encode('utf-16-le')) // 2, 4096)
             self.assertIn('已截断', sent_text)
 
+    def test_nodeseek_13_boards_and_bot_id_validation(self):
+        self.assertEqual(len(w.NODESEEK_BOARDS), 13)
+        pairs = [
+            ('daily', '日常'), ('tech', '技术'), ('info', '情报'), ('review', '测评'),
+            ('trade', '交易'), ('carpool', '拼车'), ('promotion', '推广'), ('life', '生活'),
+            ('dev', 'Dev'), ('photo-share', '贴图'), ('expose', '曝光'), ('inside', '内版'),
+            ('sandbox', '沙盒'),
+        ]
+        for slug, zh in pairs:
+            self.assertEqual(w.ns_board(zh), slug)
+            self.assertEqual(w.ns_board(slug), slug)
+            rule = dict(self.ns, mode='custom', categories=[zh])
+            post = dict(category=slug, title='test', body='', author='a')
+            self.assertTrue(w.match(rule, post))
+        self.assertEqual(w.ns_board('photo'), 'photo-share')
+        self.assertEqual(w.ns_board('insider'), 'inside')
+        self.assertEqual(w.ns_board('交易区'), 'trade')
+        self.assertIn('交易 (trade)', w.message(self.ns, dict(id='1', category='trade', title='t', body='', author='a', date='d', link='https://www.nodeseek.com/post-1-1')))
+        self.assertEqual(w.sites([dict(self.ns, bot_id='bot_1')])[0]['bot_id'], 'bot_1')
+        with self.assertRaises(w.c.Problem):
+            w.sites([dict(self.ns, bot_id='bad id!')])
+
     def test_ppf(self):
         s=next(i for i in w.sites() if i['type']=='ppf')
         self.assertEqual(s['interval'],15)

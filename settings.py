@@ -189,7 +189,9 @@ def compose_env_snippet(values):
         '  # PF_ADMIN_PASSWORD: "请改为至少12位强密码"',
         '  # PF_TG_TOKEN: "123456:your-bot-token"',
         '  # PF_TG_CHAT_ID: "123456789"',
-        "  # PF_ENV_OVERRIDE: \"false\"  # 设为 true 可强制锁定以下环境变量",
+        '  # 多机器人示例（覆盖上面单机器人初始化）：',
+        '  # PF_BOTS_JSON: \'[{"id":"bot_ns","label":"1号·论坛","token":"...","chat_id":123},{"id":"bot_stock","label":"2号·补货","token":"...","chat_id":456}]\'',
+        '  # PF_ENV_OVERRIDE: "false"  # 设为 true 可强制锁定以下环境变量',
     ]
     for key, env_name, kind, _, _, _ in SPEC:
         val = values.get(key)

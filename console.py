@@ -16,6 +16,7 @@ import watch as w
 import stockping as sp
 import core as c
 import settings
+import bots
 
 guard = threading.RLock()
 outbox = threading.Lock()
@@ -30,6 +31,7 @@ streams = {}
 running = {}
 pairing = {}
 send_after = 0
+send_after_map = {}
 SESSION_TTL = 43200
 SEND_INTERVAL = 1.2
 PANEL_REFRESH = 10
@@ -71,17 +73,7 @@ def bootstrap():
     env_pwd = os.environ.get("PF_ADMIN_PASSWORD", "")
     if env_pwd and not ADMIN.exists():
         store_password(env_pwd)
-    env_token = os.environ.get("PF_TG_TOKEN", "").strip()
-    env_chat = os.environ.get("PF_TG_CHAT_ID", "").strip()
-    if env_token and env_chat and not BOT.exists():
-        if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{20,}", env_token):
-            raise c.Problem("PF_TG_TOKEN 格式有误")
-        if not re.fullmatch(r"-?[0-9]+", env_chat):
-            raise c.Problem("PF_TG_CHAT_ID 应为整数（群组或频道可带负号）")
-        name = os.environ.get("PF_TG_BOT_NAME", "").strip() or "环境变量绑定"
-        if name != "环境变量绑定" and not name.startswith("@"):
-            name = "@" + name
-        c.put(BOT, {"token": env_token, "chat_id": int(env_chat), "name": name, "from_env": True})
+    bots.bootstrap_env(root, legacy_path=BOT)
     env_sites = os.environ.get("PF_SITES_JSON", "").strip()
     if env_sites and not CONFIG.exists():
         rows = json.loads(env_sites)
@@ -179,29 +171,36 @@ def problem(exc):
 def deliver(s,stop,state,path,retry,failures):
     global send_after
     if state.get("pending") and time.monotonic() >= retry:
+        try:
+            auth = bots.resolve_bot(root, s.get("bot_id", ""), legacy_path=BOT)
+        except Exception as exc:
+            log(s, f"推送失败 · {problem(exc)}", "异常")
+            return time.monotonic() + 30, failures + 1
+        bid = auth["id"]
         with outbox:
-            if not stop.is_set() and time.monotonic() >= send_after:
+            next_at = max(send_after, send_after_map.get(bid, 0))
+            if not stop.is_set() and time.monotonic() >= next_at:
                 try:
                     msg = state["pending"][0]
-                    c.send(c.load(BOT), msg)
+                    c.send(auth, msg)
                 except Exception as exc:
                     if getattr(exc, "status", 0) == 400:
                         failures = 0
                         retry = 0
                         state["pending"].pop(0)
                         c.put(path, state)
-                        log(s, "已跳过不可发送消息（HTTP 400），防止阻塞队列", "异常", msg)
+                        log(s, f"已跳过不可发送消息（HTTP 400 · {auth['label']}），防止阻塞队列", "异常", msg)
                     else:
                         failures += 1
                         retry = time.monotonic() + min(900,10*2**min(failures,7))
-                        send_after = time.monotonic() + getattr(exc,"retry",0) + SEND_INTERVAL
-                        log(s, f"推送失败 · {problem(exc)} · 第 {failures} 次 · {int(max(retry,send_after)-time.monotonic())+1} 秒后重试","异常",msg)
+                        send_after_map[bid] = time.monotonic() + getattr(exc,"retry",0) + SEND_INTERVAL
+                        log(s, f"推送失败 [{auth['label']}] · {problem(exc)} · 第 {failures} 次 · {int(max(retry,send_after_map[bid])-time.monotonic())+1} 秒后重试","异常",msg)
                 else:
                     failures = 0
-                    send_after = time.monotonic() + SEND_INTERVAL
+                    send_after_map[bid] = time.monotonic() + SEND_INTERVAL
                     state["pending"].pop(0)
                     c.put(path, state)
-                    log(s, f"Telegram 已发送 · 剩余 {len(state['pending'])} 条","发送",msg)
+                    log(s, f"Telegram [{auth['label']}] 已发送 · 剩余 {len(state['pending'])} 条","发送",msg)
     return retry,failures
 
 
@@ -374,7 +373,7 @@ def scheduler():
     while True:
         try:
             with guard:
-                desired = {s["id"]:s for s in w.sites(configs())} if BOT.exists() else {}
+                desired = {s["id"]:s for s in w.sites(configs())} if bots.has_any(root, legacy_path=BOT) else {}
                 for key, (old, stop, thread) in list(running.items()):
                     if old != desired.get(key):
                         stop.set()
@@ -429,15 +428,17 @@ def api(action, data, sid):
         if action == "status":
             if sid not in sessions:
                 return {"setup":not ADMIN.exists()}
-            bot = c.load(BOT) if BOT.exists() else {}
+            bot_list = bots.public_list(root, legacy_path=BOT)
+            primary = next((b for b in bot_list if b["is_default"]), bot_list[0] if bot_list else None)
             vals, meta = settings.resolve(root)
             bot_info = {
-                "bound": bool(bot),
-                "name": bot.get("name", "已绑定" if bot else ""),
-                "chat_id": str(bot.get("chat_id", "")) if bot else "",
-                "from_env": bool(bot.get("from_env")) if bot else False,
+                "bound": bool(primary),
+                "name": primary["name"] if primary else "",
+                "chat_id": primary["chat_id"] if primary else "",
+                "from_env": bool(primary["from_env"]) if primary else False,
             }
-            return dict(sites=configs(), bot=bot_info["name"], bot_info=bot_info,
+            return dict(sites=configs(), bot=bot_info["name"], bot_info=bot_info, bots=bot_list,
+                        boards=[{"slug": b["slug"], "name": b["name"]} for b in w.NODESEEK_BOARDS],
                         settings=vals, settings_meta=meta, env_override=settings.env_override(),
                         env_snippet=settings.compose_env_snippet(vals),
                         streams=streams.copy(), latest=latest.copy(), stats=stats.copy(), events=list(events), active=list(running))
@@ -454,7 +455,7 @@ def api(action, data, sid):
         if action == "snapshot":
             key = data.get("id")
             task = running.get(key)
-            if not BOT.exists() or not task or task[1].is_set() or task[0]["type"] not in ("ppf","dmit"):
+            if not bots.has_any(root, legacy_path=BOT) or not task or task[1].is_set() or task[0]["type"] not in ("ppf","dmit"):
                 raise c.Problem("请先绑定 Telegram 并启动该库存监控")
             now = time.monotonic()
             if key in requests or now-last_request.get(key,-60)<30:
@@ -480,6 +481,30 @@ def api(action, data, sid):
             apply_runtime()
             log(dict(id="system", name="系统设置"), "已恢复为环境变量 / 默认配置", "设置")
             return {"message": "已恢复为环境变量 / 默认值", "settings": vals, "settings_meta": meta}
+        if action == "bot_update":
+            updated = bots.update_meta(
+                root,
+                str(data.get("id") or ""),
+                label=data.get("label") if "label" in data else None,
+                set_default=bool(data.get("set_default")),
+                legacy_path=BOT,
+            )
+            log(dict(id="telegram", name="Telegram"), f"已更新机器人「{updated['label']}」" + ("（设为默认）" if data.get("set_default") else ""), "设置")
+            return {"message": f"已更新机器人「{updated['label']}」", "bot": updated}
+        if action == "bot_remove":
+            bid = str(data.get("id") or "")
+            remaining = bots.remove(root, bid, legacy_path=BOT)
+            rows = configs()
+            changed = False
+            for row in rows:
+                if row.get("bot_id") == bid:
+                    row["bot_id"] = ""
+                    changed = True
+            if changed:
+                w.sites(rows)
+                c.put(CONFIG, rows)
+            log(dict(id="telegram", name="Telegram"), f"已移除机器人（ID: {bid}）", "设置")
+            return {"message": "已移除机器人" + ("，原关联站点已回退至默认机器人" if changed else ""), "bots": remaining}
         if action == "sites_import":
             rows = data.get("sites")
             if not isinstance(rows, list) or not rows:
@@ -558,13 +583,22 @@ def api(action, data, sid):
         return {"message":f"读取 {len(rows)} 条，匹配 {len(hits)} 条\n{details}\n"+
                 "\n\n".join(w.message(s,p) for p in hits[-3:])}
     if action == "pair":
-        token = data["token"].strip()
+        token = str(data.get("token") or "").strip()
         name = c.tg(token,"getMe")["username"]
         if c.tg(token,"getWebhookInfo").get("url"):
             raise c.Problem("已有 webhook，请使用专用机器人")
         code = secrets.token_hex(12)
         with guard:
-            pairing.update(sid=sid,token=token,name=name,code=code,until=time.time()+300)
+            pairing.update(
+                sid=sid,
+                token=token,
+                name=name,
+                code=code,
+                label=str(data.get("label") or "").strip()[:40],
+                bot_id=str(data.get("bot_id") or "").strip(),
+                set_default=bool(data.get("set_default")),
+                until=time.time()+300,
+            )
         return {"link":f"https://t.me/{name}?start={code}"}
     if action == "pair_direct":
         token = str(data.get("token") or "").strip()
@@ -572,16 +606,29 @@ def api(action, data, sid):
         if not re.fullmatch(r"-?[0-9]+", raw_chat):
             raise c.Problem("Chat ID 应为整数（群组或频道可带负号）")
         chat_id = int(raw_chat)
+        label = str(data.get("label") or "").strip()[:40]
+        bot_id = str(data.get("bot_id") or "").strip()
+        set_default = bool(data.get("set_default"))
         name = c.tg(token, "getMe")["username"]
         auth = dict(token=token, chat_id=chat_id, name="@" + name, from_env=False)
-        c.send(auth, "✅ 探路者 · Telegram 绑定成功（直填模式）")
+        c.send(auth, f"✅ 探路者 · Telegram 绑定成功{('（' + label + '）') if label else '（直填模式）'}")
         with guard:
             if sid not in sessions:
                 raise c.Problem("登录已过期，请刷新页面")
-            c.put(BOT, auth)
+            saved = bots.upsert(
+                root,
+                bot_id=bot_id,
+                label=label,
+                name="@" + name,
+                token=token,
+                chat_id=chat_id,
+                from_env=False,
+                set_default=set_default,
+                legacy_path=BOT,
+            )
             pairing.clear()
-        log(dict(id="telegram", name="Telegram"), "已通过 Token 与 Chat ID 完成绑定", "设置")
-        return {"message": "绑定成功，已发送测试通知"}
+        log(dict(id="telegram", name="Telegram"), f"已添加机器人「{saved['label']}」({saved['name']})", "设置")
+        return {"message": f"已绑定「{saved['label']}」并发送测试通知", "bot": saved}
     if action == "confirm":
         for update in reversed(c.tg(pair["token"],"getUpdates",timeout=0,limit=100)):
             msg = update.get("message",{})
@@ -591,20 +638,32 @@ def api(action, data, sid):
                 with guard:
                     if pair!=pairing or sid not in sessions:
                         raise c.Problem("绑定已失效")
-                    c.send(auth,"✅ 探路者 · Telegram 私聊绑定成功")
-                    c.put(BOT,auth)
+                    c.send(auth,f"✅ 探路者 · Telegram 私聊绑定成功{('（' + pair['label'] + '）') if pair.get('label') else ''}")
+                    saved = bots.upsert(
+                        root,
+                        bot_id=pair.get("bot_id", ""),
+                        label=pair.get("label", ""),
+                        name="@"+pair["name"],
+                        token=pair["token"],
+                        chat_id=chat["id"],
+                        from_env=False,
+                        set_default=bool(pair.get("set_default")),
+                        legacy_path=BOT,
+                    )
                     pairing.clear()
-                return {"message":"绑定成功，已发送测试通知"}
+                log(dict(id="telegram", name="Telegram"), f"已通过私聊配对绑定「{saved['label']}」({saved['name']})", "设置")
+                return {"message":f"绑定成功「{saved['label']}」，已发送测试通知", "bot": saved}
         raise c.Problem("还没收到配对请求，请通过上面的链接打开机器人并点击开始")
-    if action=="test" and BOT.exists():
+    if action=="test" and bots.has_any(root, legacy_path=BOT):
+        target = bots.resolve_bot(root, str(data.get("id") or ""), legacy_path=BOT)
         test_site = dict(id="telegram",name="Telegram")
         try:
-            c.send(c.load(BOT),"✅ 探路者 · 测试消息\n"+w.now()+" 北京时间")
+            c.send(target, f"✅ 探路者 · 测试消息 [{target['label']}]\n" + w.now() + " 北京时间")
         except Exception as exc:
-            log(test_site,"测试失败 · "+problem(exc),"异常")
+            log(test_site, f"测试失败 [{target['label']}] · " + problem(exc), "异常")
             raise
-        log(test_site,"测试消息已发送","发送")
-        return {"message":"测试消息已发送"}
+        log(test_site, f"测试消息已发送 [{target['label']}]", "发送")
+        return {"message": f"已通过「{target['label']}」发送测试消息"}
     raise c.Problem("请检查操作或先绑定 Telegram")
 
 

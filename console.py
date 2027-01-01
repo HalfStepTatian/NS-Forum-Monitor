@@ -68,6 +68,7 @@ def apply_runtime():
         SEND_INTERVAL = vals["send_interval"]
         PANEL_REFRESH = vals["panel_refresh"]
         w.NOTIFY_STYLE = vals["notify_style"]
+        w.NOTIFY_SOLDOUT = vals["notify_soldout"]
         w.RESTOCK_COOLDOWN = vals["restock_cooldown"]
         w.QUIET_HOURS = vals["quiet_hours"]
         w.QUIET_MUTE_RESTOCK = vals["quiet_mute_restock"]
@@ -393,7 +394,12 @@ def stock_worker(s,stop,path,state):
                             p,sent=result
                             via='补漏' if item[2] else '实时'
                             action='补货' if p['available'] else '售罄'
-                            note='已入队' if sent else (w.reason(s,p) or ('冷却期内跳过' if p['available'] and w.RESTOCK_COOLDOWN > 0 else ('已知有货' if p['available'] else '仅更新状态')))
+                            if sent:
+                                note='已入队'
+                            elif p['available']:
+                                note=w.reason(s,p) or ('冷却期内跳过' if w.RESTOCK_COOLDOWN > 0 else '已知有货')
+                            else:
+                                note=(w.reason(s,p) or ('售罄通知未开启' if not w.soldout_enabled(s) else ('冷却期内跳过' if w.RESTOCK_COOLDOWN > 0 else '仅更新状态')))
                             history.record(
                                 root, s, p,
                                 action='restock' if p['available'] else 'soldout',
@@ -436,7 +442,13 @@ def stock_worker(s,stop,path,state):
                                 reason_txt='' if sent else (w.reason(s,p) or '冷却期内跳过')
                                 history.record(root,s,p,action='restock',notified=sent,via='快照校准',reason=reason_txt)
                             else:
-                                history.record(root,s,p,action='soldout',notified=False,via='快照校准',reason='仅更新状态')
+                                was_avail=prev_stock.get(pid) is True
+                                matched=w.match(s,p)
+                                enabled=w.soldout_enabled(s)
+                                cooled=w.RESTOCK_COOLDOWN<=0 or float(cooldowns.get('soldout:'+pid,0))>=merge_ts
+                                sent=was_avail and enabled and matched and cooled
+                                reason_txt='' if sent else (w.reason(s,p) or ('售罄通知未开启' if not enabled else ('冷却期内跳过' if was_avail else '仅更新状态')))
+                                history.record(root,s,p,action='soldout',notified=sent,via='快照校准',reason=reason_txt)
                     notify_health(s, False)
                     count=snapshot(s,valid,state,manual)
                     if changed or count:

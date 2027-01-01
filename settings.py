@@ -20,6 +20,7 @@ SPEC = [
     ("ppf_official_url", "PF_PPF_OFFICIAL_URL", "url", "https://www.ppflight.com/api/public/v1/stock", None, None),
     ("nodeseek_rss", "PF_NODESEEK_RSS", "url", "https://rss.nodeseek.com/", None, None),
     ("notify_style", "PF_NOTIFY_STYLE", "choice", "card", ("card", "detail"), None),
+    ("notify_soldout", "PF_NOTIFY_SOLDOUT", "bool", True, None, None),
     ("restock_cooldown", "PF_RESTOCK_COOLDOWN", "int", 60, 0, 86400),
     ("quiet_hours", "PF_QUIET_HOURS", "quiet", "", None, None),
     ("quiet_mute_restock", "PF_QUIET_MUTE_RESTOCK", "bool", False, None, None),

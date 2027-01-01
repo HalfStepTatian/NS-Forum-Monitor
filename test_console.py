@@ -190,6 +190,7 @@ class ConsoleTests(unittest.TestCase):
                     with patch.dict(os.environ, {}, clear=True):
                         app.apply_runtime()
                     app.w.RESTOCK_COOLDOWN = 0
+                    app.w.NOTIFY_SOLDOUT = False
                     app.w.QUIET_HOURS = ""
                     app.w.QUIET_MUTE_RESTOCK = False
                     app.HEALTH_ALERT = True

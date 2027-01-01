@@ -364,6 +364,54 @@ class Tests(unittest.TestCase):
             self.assertEqual(kb[0]["url"], "https://vps.hosting/?cmd=cart&id=323")
             self.assertEqual(kb[1]["url"], "http://fra-premium.lg.xtom.com/")
 
+    def test_soldout_notification_and_independent_cooldown(self):
+        s = dict(id="dmit", name="DMIT", type="dmit", mode="all", include=[], exclude=[], interval=120)
+        off = dict(id="253", title="LAX.AS3.Pro.TINY", price="$11.9/月", available=False, body="",
+                   link="https://www.dmit.io/cart.php?a=add&pid=253", date="now", tags=["美国洛杉矶", "Pro 精品线路"], mapping="m")
+        on = dict(off, available=True)
+        new_off = dict(off, id="999", title="NEW.OOS")
+        state = {}
+        with patch.object(w, "NOTIFY_SOLDOUT", True), patch.object(w, "RESTOCK_COOLDOWN", 180):
+            # Initial baseline: no notifications
+            with patch.object(w.time, "time", return_value=1000.0):
+                w.update(s, [off], state)
+                self.assertEqual(state["pending"], [])
+            # Newly added sold-out product must NOT alert as sold out
+            with patch.object(w.time, "time", return_value=1010.0):
+                w.update(s, [off, new_off], state)
+                self.assertEqual(state["pending"], [])
+            # Restock triggers alert
+            with patch.object(w.time, "time", return_value=1020.0):
+                w.update(s, [on, new_off], state)
+                self.assertEqual(len(state["pending"]), 1)
+                self.assertIn("补货通知", state["pending"][0])
+            # Rapid sold-out immediately after restock must NOT be blocked by restock cooldown
+            with patch.object(w.time, "time", return_value=1030.0):
+                w.update(s, [off, new_off], state)
+                self.assertEqual(len(state["pending"]), 2)
+                sold_msg = state["pending"][1]
+                self.assertIn("VPS主机售罄通知", sold_msg)
+                self.assertIn("#售罄通知", sold_msg)
+                self.assertIn("❌ 已售罄（查看套餐）", sold_msg)
+                self.assertIn("#缺货", sold_msg)
+            #core.send generates view + looking glass buttons for sold-out cards
+            with patch.object(w.c, "tg") as send:
+                w.c.send(dict(token="dummy", chat_id=1), sold_msg)
+                kb = send.call_args.kwargs["reply_markup"]["inline_keyboard"][0]
+                self.assertTrue(kb[0]["text"].startswith("📦 查看 "))
+                self.assertEqual(kb[0]["url"], off["link"])
+                self.assertEqual(kb[1]["url"], "https://lg.dmit.sh/")
+            # Repeated sold-out within cooldown is suppressed
+            with patch.object(w.time, "time", return_value=1040.0):
+                w.update(s, [on], state)
+                w.update(s, [off], state)
+                self.assertEqual(len(state["pending"]), 2)
+            # Detail style sold-out message
+            with patch.object(w, "NOTIFY_STYLE", "detail"):
+                detail_msg = w.message(s, dict(off, event_time="2027-01-02 00:19:05"))
+                self.assertIn("售罄提醒", detail_msg)
+                self.assertIn("售罄发生于 2027-01-02 00:19:05", detail_msg)
+
 
 if __name__=="__main__":
     unittest.main()

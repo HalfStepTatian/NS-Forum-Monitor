@@ -78,6 +78,7 @@ ssh -N -L 127.0.0.1:8179:127.0.0.1:8179 user@vps.example.com
 | `PF_MAX_PENDING` | `100` | 单站点待发队列上限 | `10` 至 `500` |
 | `PF_ALLOW_PRIVATE_URLS` | `false` | 允许监控内网地址 | 设为 `true` 后允许监控局域网/本地服务 |
 | `PF_NOTIFY_STYLE` | `card` | 补货通知卡片样式 | `card`（精简卡片+底部原生抢购/测速按钮）或 `detail`（详细卡片） |
+| `PF_NOTIFY_SOLDOUT` | `true` | VPS 售罄同步通知 | 有货变为缺货时推送售罄卡片与查看详情按钮（新收录缺货套餐不误报） |
 | `PF_RESTOCK_COOLDOWN` | `60` | 同款补货防抖冷却（秒） | `0` 至 `86400`，防止短时间内反复补货/售罄刷屏 |
 | `PF_QUIET_HOURS` | — | 静音时段 | `HH:MM-HH:MM`（支持跨午夜，如 `23:00-07:00`），留空关闭 |
 | `PF_QUIET_MUTE_RESTOCK` | `false` | 静音时段延后补货 | 默认 `false`（补货提醒穿透静音时段） |

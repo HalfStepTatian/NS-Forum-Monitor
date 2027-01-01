@@ -73,12 +73,16 @@ class SettingsTests(unittest.TestCase):
             settings.validate_value("restock_cooldown", -1)
         self.assertFalse(settings.validate_value("quiet_mute_restock", "false"))
         self.assertTrue(settings.validate_value("health_alert", "true"))
+        self.assertTrue(settings.validate_value("notify_soldout", "true"))
+        self.assertFalse(settings.validate_value("notify_soldout", "false"))
         snippet = settings.compose_env_snippet({
+            "notify_soldout": True,
             "restock_cooldown": 60,
             "quiet_hours": "23:00-07:00",
             "quiet_mute_restock": False,
             "health_alert": True,
         })
+        self.assertIn('PF_NOTIFY_SOLDOUT: "true"', snippet)
         self.assertIn('PF_RESTOCK_COOLDOWN: "60"', snippet)
         self.assertIn('PF_QUIET_HOURS: "23:00-07:00"', snippet)
         self.assertIn('PF_QUIET_MUTE_RESTOCK: "false"', snippet)
